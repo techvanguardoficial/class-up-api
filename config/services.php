@@ -41,9 +41,12 @@ return [
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
     ],
 
-    'evolution' => [
-        'url' => env('EVOLUTION_API_URL'),
-        'key' => env('EVOLUTION_API_KEY'),
+    'waha' => [
+        'url' => env('WAHA_URL'),
+        'key' => env('WAHA_API_KEY'),
+        'webhook_url' => env('WAHA_WEBHOOK_URL'),
+        'webhook_events' => env('WAHA_WEBHOOK_EVENTS', 'session.status,message'),
+        'webhook_hmac_key' => env('WAHA_WEBHOOK_HMAC_KEY'),
     ],
 
 ];

@@ -155,6 +155,22 @@ STRIPE_KEY=pk_test_xxxxx
 STRIPE_SECRET=sk_test_xxxxx
 STRIPE_WEBHOOK_SECRET=whsec_xxxxx
 
+# WhatsApp (WAHA - https://waha.devlike.pro)
+WAHA_URL=http://localhost:3000
+WAHA_API_KEY=sua-chave
+WAHA_WEBHOOK_URL=https://sua-api/api/v1/webhooks/waha
+WAHA_WEBHOOK_EVENTS=session.status,message
+WAHA_WEBHOOK_HMAC_KEY=segredo-do-webhook
+
+# Limites de requisicao e token
+SANCTUM_TOKEN_EXPIRATION=10080
+RATE_LIMIT_API=60
+RATE_LIMIT_AUTH=5
+
+# Frontend (redirects de checkout e reset de senha)
+FRONTEND_URL=http://localhost:3000
+CORS_ALLOWED_ORIGINS=http://localhost:3000
+
 # Mail
 MAIL_MAILER=log
 MAIL_FROM_ADDRESS=hello@example.com
@@ -167,6 +183,40 @@ MAIL_FROM_ADDRESS=hello@example.com
 3. Copie suas chaves de teste
 4. Configure no `.env`
 5. Crie webhook em **Developers** → **Webhooks**
+
+### Configurar WhatsApp (WAHA)
+
+A integracao usa a [WAHA](https://waha.devlike.pro) (WhatsApp HTTP API).
+
+1. Suba a WAHA (ex.: `docker run -it -p 3000:3000 devlikeapro/waha`)
+2. Defina `WAHA_URL` e `WAHA_API_KEY` no `.env` (a chave vai no header `X-Api-Key`)
+3. Defina `WAHA_WEBHOOK_URL` apontando para `POST /api/v1/webhooks/waha` desta API
+4. Defina `WAHA_WEBHOOK_HMAC_KEY`: sem ela o webhook nao e autenticado
+
+Fluxo de conexao:
+
+| Passo | Endpoint |
+|---|---|
+| Criar e iniciar a sessao | `POST /api/v1/whatsapp/sessions` |
+| Ler o QR code (base64) | `GET /api/v1/whatsapp/sessions/{id}/qr` |
+| Codigo de pareamento (alternativa ao QR) | `POST /api/v1/whatsapp/sessions/{id}/pairing-code` |
+| Consultar status / conta logada | `GET /api/v1/whatsapp/sessions/{id}` e `/me` |
+| Parar sem deslogar | `POST /api/v1/whatsapp/sessions/{id}/stop` |
+| Reiniciar | `POST /api/v1/whatsapp/sessions/{id}/restart` |
+| Desconectar o aparelho | `POST /api/v1/whatsapp/sessions/{id}/logout` |
+| Excluir a sessao | `DELETE /api/v1/whatsapp/sessions/{id}` |
+| Enviar texto | `POST /api/v1/whatsapp/sessions/{id}/send-text` |
+| Enviar imagem | `POST /api/v1/whatsapp/sessions/{id}/send-image` |
+| Enviar arquivo | `POST /api/v1/whatsapp/sessions/{id}/send-file` |
+| Checar se o numero tem WhatsApp | `GET /api/v1/whatsapp/sessions/{id}/check-number?phone=` |
+
+O QR expira rapido (60s o primeiro, 20s os seguintes): a cada status
+`SCAN_QR_CODE` busque um novo. Status possiveis da sessao: `STOPPED`,
+`STARTING`, `SCAN_QR_CODE`, `WORKING`, `FAILED`.
+
+Envio aceita `phone` (a API resolve o `chatId` na WAHA, respeitando o nono
+digito) ou `chat_id` direto (`5511988887777@c.us`). Sessao fora de `WORKING`
+responde 409 `SESSION_NOT_WORKING`; falha da WAHA responde 502 `WAHA_ERROR`.
 
 ---
 

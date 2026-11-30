@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Services\WahaService;
 use App\Traits\BelongsToSchool;
+use Illuminate\Database\Eloquent\Model;
 
+/**
+ * Sessao de WhatsApp de uma escola na WAHA.
+ */
 class WhatsAppInstance extends Model
 {
     use BelongsToSchool;
@@ -13,26 +17,51 @@ class WhatsAppInstance extends Model
 
     protected $fillable = [
         'school_id',
-        'instance_name',
-        'instance_id',
-        'api_key',
-        'owner',
-        'profile_name',
-        'profile_picture_url',
-        'profile_status',
+        'session_name',
+        'me_id',
+        'me_push_name',
+        'engine',
         'status',
+        'last_status_at',
         'server_url',
-        'integration',
         'webhook_url',
     ];
 
     protected $casts = [
+        'last_status_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
 
-    public function school()
+    /**
+     * Sessao autenticada e pronta para enviar mensagens.
+     */
+    public function isWorking(): bool
     {
-        return $this->belongsTo(School::class);
+        return $this->status === WahaService::STATUS_WORKING;
+    }
+
+    /**
+     * Aguardando leitura do QR code.
+     */
+    public function isWaitingQrCode(): bool
+    {
+        return $this->status === WahaService::STATUS_SCAN_QR_CODE;
+    }
+
+    /**
+     * Guarda o status (e a conta logada) devolvido pela WAHA.
+     */
+    public function applyWahaState(array $session): self
+    {
+        $this->update([
+            'status' => $session['status'] ?? $this->status,
+            'engine' => $session['engine']['engine'] ?? $this->engine,
+            'me_id' => $session['me']['id'] ?? null,
+            'me_push_name' => $session['me']['pushName'] ?? null,
+            'last_status_at' => now(),
+        ]);
+
+        return $this;
     }
 }

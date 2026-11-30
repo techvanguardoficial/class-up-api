@@ -28,7 +28,8 @@ use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\IncomeController;
-use App\Http\Controllers\Api\WhatsAppInstanceController;
+use App\Http\Controllers\Api\WhatsAppSessionController;
+use App\Http\Controllers\Api\WhatsAppWebhookController;
 use App\Http\Controllers\Api\BannerController;
 
 Route::prefix('v1')->group(function () {
@@ -61,6 +62,9 @@ Route::prefix('v1')->group(function () {
 
     // Stripe webhook (must not require authentication)
     Route::post('webhooks/stripe', [StripeWebhookController::class, 'handle'])->withoutMiddleware('auth:sanctum');
+
+    // Webhook da WAHA (autenticidade via HMAC configurado em WAHA_WEBHOOK_HMAC_KEY)
+    Route::post('webhooks/waha', [WhatsAppWebhookController::class, 'handle'])->name('webhooks.waha');
 
     // Subscription cancel (public route, no auth required)
     Route::get('subscription/checkout-canceled', [SubscriptionController::class, 'checkoutCanceled'])->name('subscription.cancel');
@@ -126,22 +130,26 @@ Route::prefix('v1')->group(function () {
             // Banner routes
             Route::apiResource('banners', BannerController::class);
 
-            // WhatsApp Integration routes
-            Route::prefix('whatsapp')->group(function () {
-                Route::post('instances', [WhatsAppInstanceController::class, 'create'])->name('whatsapp.instances.create');
-                Route::get('instances', [WhatsAppInstanceController::class, 'indexSchoolInstances'])->name('whatsapp.instances.index');
-                Route::get('instances/all', [WhatsAppInstanceController::class, 'fetchAll'])->name('whatsapp.instances.fetchAll');
-                Route::get('info', [WhatsAppInstanceController::class, 'getInfo'])->name('whatsapp.info');
-                Route::get('instances/{id}/status', [WhatsAppInstanceController::class, 'getStatusById'])->name('whatsapp.instances.statusById');
-                Route::get('instances/status', [WhatsAppInstanceController::class, 'getStatus'])->name('whatsapp.instances.status');
-                Route::post('instances/{id}/connect', [WhatsAppInstanceController::class, 'connectById'])->name('whatsapp.instances.connectById');
-                Route::post('instances/connect', [WhatsAppInstanceController::class, 'connect'])->name('whatsapp.instances.connect');
-                Route::delete('instances/{id}', [WhatsAppInstanceController::class, 'destroyById'])->name('whatsapp.instances.destroyById');
-                Route::post('instances/{id}/delete', [WhatsAppInstanceController::class, 'deleteById'])->name('whatsapp.instances.deleteById');
-                Route::post('instances/delete', [WhatsAppInstanceController::class, 'delete'])->name('whatsapp.instances.delete');
-                Route::post('instances/{id}/webhook', [WhatsAppInstanceController::class, 'setWebhookById'])->name('whatsapp.webhook.setById');
-                Route::post('webhook/set', [WhatsAppInstanceController::class, 'setWebhook'])->name('whatsapp.webhook.set');
-                Route::get('webhook/find', [WhatsAppInstanceController::class, 'getWebhook'])->name('whatsapp.webhook.find');
+            // WhatsApp (WAHA) - sessoes da escola
+            Route::prefix('whatsapp/sessions')->name('whatsapp.sessions.')->group(function () {
+                Route::get('/', [WhatsAppSessionController::class, 'index'])->name('index');
+                Route::post('/', [WhatsAppSessionController::class, 'store'])->name('store');
+                Route::get('{whatsappSession}', [WhatsAppSessionController::class, 'show'])->name('show');
+                Route::delete('{whatsappSession}', [WhatsAppSessionController::class, 'destroy'])->name('destroy');
+
+                Route::get('{whatsappSession}/qr', [WhatsAppSessionController::class, 'qrCode'])->name('qr');
+                Route::post('{whatsappSession}/pairing-code', [WhatsAppSessionController::class, 'pairingCode'])->name('pairingCode');
+                Route::get('{whatsappSession}/me', [WhatsAppSessionController::class, 'me'])->name('me');
+                Route::get('{whatsappSession}/check-number', [WhatsAppSessionController::class, 'checkNumber'])->name('checkNumber');
+
+                Route::post('{whatsappSession}/start', [WhatsAppSessionController::class, 'start'])->name('start');
+                Route::post('{whatsappSession}/stop', [WhatsAppSessionController::class, 'stop'])->name('stop');
+                Route::post('{whatsappSession}/restart', [WhatsAppSessionController::class, 'restart'])->name('restart');
+                Route::post('{whatsappSession}/logout', [WhatsAppSessionController::class, 'logout'])->name('logout');
+
+                Route::post('{whatsappSession}/send-text', [WhatsAppSessionController::class, 'sendText'])->name('sendText');
+                Route::post('{whatsappSession}/send-image', [WhatsAppSessionController::class, 'sendImage'])->name('sendImage');
+                Route::post('{whatsappSession}/send-file', [WhatsAppSessionController::class, 'sendFile'])->name('sendFile');
             });
         });
     });
