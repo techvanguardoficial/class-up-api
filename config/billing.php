@@ -34,6 +34,10 @@ return [
         // Horario do agendamento diario.
         'daily_at' => env('BILLING_REMINDER_TIME', '09:00'),
 
+        // Quando nenhum responsavel do aluno tem telefone, avisa o
+        // telefone da escola para que alguem faca a cobranca manualmente.
+        'fallback_to_school' => env('BILLING_REMINDER_FALLBACK_SCHOOL', true),
+
         /*
         | Mensagem enviada. Placeholders disponiveis:
         |   :guardian  nome do responsavel
@@ -44,6 +48,12 @@ return [
         |   :days      dias de atraso
         */
         'message' => env('BILLING_REMINDER_MESSAGE', 'Ola :guardian! Identificamos que a mensalidade de :student, no valor de R$ :amount, venceu em :due_date e esta :days dia(s) em atraso. Se o pagamento ja foi feito, desconsidere esta mensagem. Qualquer duvida, estamos a disposicao. :school'),
+
+        /*
+        | Aviso interno mandado ao telefone da escola no fallback. Aceita os
+        | mesmos placeholders da mensagem principal.
+        */
+        'school_fallback_message' => env('BILLING_REMINDER_SCHOOL_MESSAGE', 'Aviso interno :school: a mensalidade de :student, no valor de R$ :amount, venceu em :due_date e esta :days dia(s) em atraso. Nao foi possivel avisar o responsavel por falta de telefone cadastrado.'),
     ],
 
 ];

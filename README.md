@@ -406,7 +406,14 @@ em `payment_reminders` com status `sent`, `failed` ou `skipped` e o motivo,
 o que tambem impede reenvio dentro de `BILLING_REMINDER_RESEND_DAYS`.
 
 Pagamentos quitados nunca sao avisados, e escola sem sessao de WhatsApp
-conectada ou responsavel sem telefone geram registro `skipped` com o motivo.
+conectada gera registro `skipped` com o motivo.
+
+Quando nenhum responsavel do aluno tem telefone cadastrado, o aviso vai para
+o telefone da escola (`schools.phone`) com um texto interno, para que alguem
+faca a cobranca manualmente - o registro fica com `recipient = school` e o
+motivo do fallback no campo `error`. Desligue com
+`BILLING_REMINDER_FALLBACK_SCHOOL=false`; sem telefone na escola, o registro
+volta a ser apenas `skipped`.
 
 Envio e consulta manuais:
 

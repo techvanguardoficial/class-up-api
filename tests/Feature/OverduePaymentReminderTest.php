@@ -216,9 +216,10 @@ class OverduePaymentReminderTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_guardian_without_phone_is_skipped_with_reason(): void
+    public function test_guardian_without_phone_and_school_without_phone_is_skipped(): void
     {
         ['school' => $school] = $this->createSchool();
+        $this->assertNull($school->phone, 'Cenario exige escola sem telefone (sem fallback possivel).');
         $this->connectedSession($school);
         $student = $this->studentWithGuardian($school, null);
 
@@ -234,6 +235,118 @@ class OverduePaymentReminderTest extends TestCase
         $reminder = PaymentReminder::withoutGlobalScopes()->where('payment_id', $payment->id)->firstOrFail();
         $this->assertSame(PaymentReminder::STATUS_SKIPPED, $reminder->status);
         $this->assertStringContainsString('telefone', $reminder->error);
+    }
+
+    public function test_school_phone_receives_the_notice_when_no_guardian_has_phone(): void
+    {
+        ['school' => $school] = $this->createSchool();
+        $school->update(['phone' => '5511977776666']);
+        $this->connectedSession($school);
+        $student = $this->studentWithGuardian($school, null);
+
+        $payment = $this->createPayment($student, [
+            'status' => 'late',
+            'due_date' => now()->subDay()->startOfDay(),
+            'amount' => 250,
+        ]);
+
+        Http::fake([
+            self::WAHA_URL . '/api/contacts/check-exists*' => Http::response([
+                'numberExists' => true,
+                'chatId' => '5511977776666@c.us',
+            ]),
+            self::WAHA_URL . '/api/sendText' => Http::response(['id' => 'msg-escola']),
+        ]);
+
+        $this->artisan('payments:remind-overdue --sync')->assertSuccessful();
+
+        $reminder = PaymentReminder::withoutGlobalScopes()->where('payment_id', $payment->id)->firstOrFail();
+        $this->assertSame(PaymentReminder::STATUS_SENT, $reminder->status);
+        $this->assertSame(PaymentReminder::RECIPIENT_SCHOOL, $reminder->recipient);
+        $this->assertSame('5511977776666', $reminder->phone);
+        $this->assertNull($reminder->guardian_id);
+        // O motivo do fallback fica registrado junto do envio.
+        $this->assertStringContainsString('telefone', $reminder->error);
+
+        Http::assertSent(function (ClientRequest $request) {
+            return $request->url() === self::WAHA_URL . '/api/sendText'
+                && $request['chatId'] === '5511977776666@c.us'
+                && str_contains($request['text'], 'Aviso interno')
+                && str_contains($request['text'], '250,00')
+                && ! str_contains($request['text'], 'Ola Maria');
+        });
+    }
+
+    public function test_fallback_can_be_disabled(): void
+    {
+        config(['billing.reminders.fallback_to_school' => false]);
+
+        ['school' => $school] = $this->createSchool();
+        $school->update(['phone' => '5511977776666']);
+        $this->connectedSession($school);
+        $student = $this->studentWithGuardian($school, null);
+
+        $payment = $this->createPayment($student, [
+            'status' => 'late',
+            'due_date' => now()->subDay()->startOfDay(),
+        ]);
+
+        Http::fake();
+
+        $this->artisan('payments:remind-overdue --sync')->assertSuccessful();
+
+        $reminder = PaymentReminder::withoutGlobalScopes()->where('payment_id', $payment->id)->firstOrFail();
+        $this->assertSame(PaymentReminder::STATUS_SKIPPED, $reminder->status);
+        $this->assertSame(PaymentReminder::RECIPIENT_GUARDIAN, $reminder->recipient);
+        Http::assertNothingSent();
+    }
+
+    public function test_fallback_is_not_used_when_the_guardian_has_phone(): void
+    {
+        ['school' => $school] = $this->createSchool();
+        $school->update(['phone' => '5511977776666']);
+        $this->connectedSession($school);
+        $student = $this->studentWithGuardian($school);
+
+        $payment = $this->createPayment($student, [
+            'status' => 'late',
+            'due_date' => now()->subDay()->startOfDay(),
+        ]);
+
+        $this->fakeWahaOk();
+
+        $this->artisan('payments:remind-overdue --sync')->assertSuccessful();
+
+        $reminder = PaymentReminder::withoutGlobalScopes()->where('payment_id', $payment->id)->firstOrFail();
+        $this->assertSame(PaymentReminder::RECIPIENT_GUARDIAN, $reminder->recipient);
+        $this->assertSame('5511988887777', $reminder->phone);
+
+        Http::assertSent(fn (ClientRequest $request) => $request->url() !== self::WAHA_URL . '/api/sendText'
+            || str_contains($request['text'], 'Ola Maria Responsavel'));
+    }
+
+    public function test_school_phone_without_whatsapp_is_recorded_as_skipped(): void
+    {
+        ['school' => $school] = $this->createSchool();
+        $school->update(['phone' => '5511900000000']);
+        $this->connectedSession($school);
+        $student = $this->studentWithGuardian($school, null);
+
+        $payment = $this->createPayment($student, [
+            'status' => 'late',
+            'due_date' => now()->subDay()->startOfDay(),
+        ]);
+
+        Http::fake([
+            self::WAHA_URL . '/api/contacts/check-exists*' => Http::response(['numberExists' => false]),
+        ]);
+
+        $this->artisan('payments:remind-overdue --sync')->assertSuccessful();
+
+        $reminder = PaymentReminder::withoutGlobalScopes()->where('payment_id', $payment->id)->firstOrFail();
+        $this->assertSame(PaymentReminder::STATUS_SKIPPED, $reminder->status);
+        $this->assertSame(PaymentReminder::RECIPIENT_SCHOOL, $reminder->recipient);
+        $this->assertStringContainsString('sem WhatsApp', $reminder->error);
     }
 
     public function test_waha_failure_is_recorded_as_failed(): void

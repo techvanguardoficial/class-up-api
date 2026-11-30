@@ -12,6 +12,9 @@ class PaymentReminder extends Model
 {
     use BelongsToSchool;
 
+    public const RECIPIENT_GUARDIAN = 'guardian';
+    public const RECIPIENT_SCHOOL = 'school';
+
     public const STATUS_SENT = 'sent';
     public const STATUS_FAILED = 'failed';
     public const STATUS_SKIPPED = 'skipped';
@@ -21,6 +24,7 @@ class PaymentReminder extends Model
         'payment_id',
         'guardian_id',
         'channel',
+        'recipient',
         'status',
         'phone',
         'chat_id',
