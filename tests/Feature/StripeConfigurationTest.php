@@ -47,6 +47,22 @@ class StripeConfigurationTest extends TestCase
             ->assertJsonPath('code', 'STRIPE_NOT_CONFIGURED');
     }
 
+    public function test_publishable_key_in_the_secret_slot_is_refused(): void
+    {
+        // Engano comum: STRIPE_KEY e STRIPE_SECRET trocadas no ambiente.
+        config(['services.stripe.secret' => 'pk_test_123']);
+
+        ['admin' => $admin] = $this->createSchool();
+        $plan = \App\Models\Plan::first();
+        $plan->update(['stripe_price_id' => 'price_test_123']);
+
+        Sanctum::actingAs($admin);
+
+        $this->postJson('/api/v1/subscription/checkout', ['plan_id' => $plan->id])
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'STRIPE_INVALID_SECRET');
+    }
+
     public function test_webhook_is_refused_without_webhook_secret(): void
     {
         $this->postJson('/api/v1/webhooks/stripe', ['type' => 'invoice.payment_succeeded'])

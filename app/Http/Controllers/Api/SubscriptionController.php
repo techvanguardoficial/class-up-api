@@ -23,13 +23,25 @@ class SubscriptionController extends Controller
      */
     protected function stripe(): StripeClient
     {
-        $secret = config('services.stripe.secret');
+        $secret = (string) config('services.stripe.secret');
 
-        if (! $secret) {
+        if ($secret === '') {
             throw new HttpResponseException(response()->json([
                 'error' => 'Stripe is not configured',
                 'code' => 'STRIPE_NOT_CONFIGURED',
                 'message' => 'Pagamentos indisponiveis: defina STRIPE_SECRET no ambiente.',
+            ], 503));
+        }
+
+        // Chave publicavel no lugar da secreta e o engano mais comum (as
+        // duas trocadas no .env). Falha aqui, com a causa, em vez de
+        // repassar o erro cru do Stripe na primeira cobranca.
+        if (! str_starts_with($secret, 'sk_') && ! str_starts_with($secret, 'rk_')) {
+            throw new HttpResponseException(response()->json([
+                'error' => 'Stripe is misconfigured',
+                'code' => 'STRIPE_INVALID_SECRET',
+                'message' => 'STRIPE_SECRET nao e uma chave secreta (deve comecar com sk_ ou rk_). '
+                    . 'Confira se STRIPE_KEY e STRIPE_SECRET nao estao trocadas.',
             ], 503));
         }
 
