@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
+use App\Models\StripeWebhookEvent;
 use App\Models\Subscription;
 use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Stripe\Event;
 use Stripe\Exception\SignatureVerificationException;
 use Stripe\StripeClient;
-use Stripe\WebhookEndpoint;
 
 class StripeWebhookController extends Controller
 {
@@ -43,13 +46,9 @@ class StripeWebhookController extends Controller
         }
 
         try {
-            // Verify webhook signature
-            $event = Event::constructFrom(
-                json_decode($payload, true)
-            );
-
-            // Verify signature
-            \Stripe\Webhook::constructEvent(
+            // Trabalha com o evento devolvido pela verificacao de assinatura,
+            // nao com o payload cru.
+            $event = \Stripe\Webhook::constructEvent(
                 $payload,
                 $sigHeader,
                 $webhookSecret
@@ -60,17 +59,63 @@ class StripeWebhookController extends Controller
             return response()->json(['error' => 'Invalid payload'], 400);
         }
 
-        // Handle event
-        match($event->type) {
-            'customer.subscription.created' => $this->handleSubscriptionCreated($event),
-            'customer.subscription.updated' => $this->handleSubscriptionUpdated($event),
-            'customer.subscription.deleted' => $this->handleSubscriptionDeleted($event),
-            'invoice.payment_succeeded' => $this->handlePaymentSucceeded($event),
-            'invoice.payment_failed' => $this->handlePaymentFailed($event),
-            default => null,
-        };
+        // Idempotencia: o Stripe reenvia o mesmo evento em caso de timeout ou
+        // de erro. A unique em event_id garante que apenas uma requisicao
+        // processe; as repetidas respondem 200 sem reaplicar nada.
+        try {
+            $record = StripeWebhookEvent::create([
+                'event_id' => $event->id,
+                'type' => $event->type,
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            return response()->json(['success' => true, 'duplicate' => true]);
+        }
+
+        try {
+            match ($event->type) {
+                'customer.subscription.created' => $this->handleSubscriptionCreated($event),
+                'customer.subscription.updated' => $this->handleSubscriptionUpdated($event),
+                'customer.subscription.deleted' => $this->handleSubscriptionDeleted($event),
+                'invoice.payment_succeeded' => $this->handlePaymentSucceeded($event),
+                'invoice.payment_failed' => $this->handlePaymentFailed($event),
+                default => null,
+            };
+        } catch (\Throwable $e) {
+            // Libera a trava para que o reenvio do Stripe possa tentar de novo.
+            $record->delete();
+
+            Log::error('Stripe webhook processing failed', [
+                'event_id' => $event->id,
+                'type' => $event->type,
+                'message' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
+
+        $record->update(['processed_at' => now()]);
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Converte o status do Stripe para o enum de subscriptions.status
+     * (active, trial, canceled, expired).
+     *
+     * Antes, a criacao usava um ternario de ramos iguais (sempre "active") e a
+     * atualizacao gravava o status cru do Stripe: valores como past_due,
+     * trialing ou unpaid nao existem no enum da coluna.
+     */
+    private function mapStripeStatus(?string $stripeStatus): string
+    {
+        return match ($stripeStatus) {
+            'active' => 'active',
+            'trialing' => 'trial',
+            'canceled' => 'canceled',
+            // past_due, unpaid, incomplete, incomplete_expired e paused:
+            // acesso bloqueado ate o pagamento ser regularizado.
+            default => 'expired',
+        };
     }
 
     /**
@@ -107,10 +152,15 @@ class StripeWebhookController extends Controller
                 'stripe_customer_id' => $stripeSubscription->customer,
                 'stripe_subscription_id' => $stripeSubscription->id,
                 'stripe_price_id' => $priceId,
-                'status' => $stripeSubscription->status === 'active' ? 'active' : 'active',
+                'status' => $this->mapStripeStatus($stripeSubscription->status ?? null),
                 'payment_method' => 'stripe',
                 'starts_at' => now(),
-                'ends_at' => $stripeSubscription->current_period_end ? now()->timestamp($stripeSubscription->current_period_end) : null,
+                'ends_at' => ($stripeSubscription->current_period_end ?? null)
+                    ? Carbon::createFromTimestamp($stripeSubscription->current_period_end)
+                    : null,
+                'trial_ends_at' => ($stripeSubscription->trial_end ?? null)
+                    ? Carbon::createFromTimestamp($stripeSubscription->trial_end)
+                    : null,
             ]
         );
     }
@@ -133,17 +183,15 @@ class StripeWebhookController extends Controller
 
         // Update subscription details
         $subscription->update([
-            'status' => $stripeSubscription->status === 'active' ? 'active' : $stripeSubscription->status,
-            'ends_at' => $stripeSubscription->current_period_end
-                ? \Carbon\Carbon::createFromTimestamp($stripeSubscription->current_period_end)
-                : null,
+            'status' => $this->mapStripeStatus($stripeSubscription->status ?? null),
+            'ends_at' => ($stripeSubscription->current_period_end ?? null)
+                ? Carbon::createFromTimestamp($stripeSubscription->current_period_end)
+                : $subscription->ends_at,
+            'trial_ends_at' => ($stripeSubscription->trial_end ?? null)
+                ? Carbon::createFromTimestamp($stripeSubscription->trial_end)
+                : $subscription->trial_ends_at,
             'cancel_at_period_end' => $stripeSubscription->cancel_at_period_end ?? false,
         ]);
-
-        // If subscription is now unpaid/incomplete, mark as past_due
-        if ($stripeSubscription->status === 'incomplete' || $stripeSubscription->status === 'incomplete_expired') {
-            $subscription->update(['status' => 'past_due']);
-        }
     }
 
     /**
@@ -215,9 +263,10 @@ class StripeWebhookController extends Controller
             return;
         }
 
-        // Payment failed - mark as past_due
+        // Pagamento falhou: bloqueia o acesso ate ser regularizado.
+        // ("past_due" nao existe no enum da coluna status.)
         $subscription->update([
-            'status' => 'past_due',
+            'status' => 'expired',
         ]);
     }
 }
