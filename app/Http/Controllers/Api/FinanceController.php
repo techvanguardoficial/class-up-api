@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
+use App\Models\StudentPaymentPlan;
 use Illuminate\Http\Request;
-use DB;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class FinanceController extends Controller
 {
@@ -14,6 +16,11 @@ class FinanceController extends Controller
      *
      * Query params:
      *   - months (int, default 12): look-back window in months
+     *
+     * O recorte mensal e montado em memoria a partir de consultas agregadas
+     * (planos ativos, recebimentos por mes e recebimentos por aluno/mes). A
+     * versao anterior consultava dentro do laco de meses e fazia um exists()
+     * por aluno, o que custava meses x alunos queries.
      */
     public function summary(Request $request)
     {
@@ -22,30 +29,73 @@ class FinanceController extends Controller
         $months = min(max($months, 1), 24);
         $since = now()->subMonths($months)->startOfMonth();
 
+        $windowStart = now()->subMonths($months - 1)->startOfMonth();
+        $windowEnd = now()->endOfMonth();
+
         // Total expected revenue (active subscriptions)
-        $totalExpected = \App\Models\StudentPaymentPlan::join('school_payment_plans', 'student_payment_plans.school_payment_plan_id', '=', 'school_payment_plans.id')
+        $totalExpected = StudentPaymentPlan::join('school_payment_plans', 'student_payment_plans.school_payment_plan_id', '=', 'school_payment_plans.id')
             ->where('school_payment_plans.school_id', $schoolId)
             ->where('student_payment_plans.active', true)
             ->sum('school_payment_plans.price');
 
-        // Total revenue (paid payments)
-        $totalRevenue = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
+        // Recebido, atrasado, pendente e inadimplentes em uma unica varredura.
+        $totals = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
+            ->where('school_payment_plans.school_id', $schoolId)
+            ->selectRaw(
+                "SUM(CASE WHEN payments.status = 'paid' AND payments.paid_date >= ? THEN payments.amount ELSE 0 END) as revenue,"
+                . " SUM(CASE WHEN payments.status = 'late' THEN payments.amount ELSE 0 END) as overdue,"
+                . " SUM(CASE WHEN payments.status = 'pending' THEN payments.amount ELSE 0 END) as pending,"
+                . " COUNT(DISTINCT CASE WHEN payments.status = 'late' THEN payments.student_id END) as students_with_late_pay",
+                [$since]
+            )
+            ->first();
+
+        $totalRevenue = (float) ($totals->revenue ?? 0);
+        $totalOverdue = (float) ($totals->overdue ?? 0);
+        $totalPending = (float) ($totals->pending ?? 0);
+        $studentsWithLatePay = (int) ($totals->students_with_late_pay ?? 0);
+
+        // Planos ativos da escola, carregados uma unica vez.
+        $activePlans = StudentPaymentPlan::join('school_payment_plans', 'student_payment_plans.school_payment_plan_id', '=', 'school_payment_plans.id')
+            ->where('school_payment_plans.school_id', $schoolId)
+            ->where('student_payment_plans.active', true)
+            ->select(
+                'student_payment_plans.student_id',
+                'student_payment_plans.start_date',
+                'student_payment_plans.end_date',
+                'school_payment_plans.price'
+            )
+            ->get()
+            ->map(fn ($plan) => [
+                'student_id' => (int) $plan->student_id,
+                'price' => (float) $plan->price,
+                'start_date' => Carbon::parse($plan->start_date),
+                'end_date' => $plan->end_date ? Carbon::parse($plan->end_date) : null,
+            ]);
+
+        // Recebimentos agregados por mes.
+        $revenueByMonth = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
             ->where('school_payment_plans.school_id', $schoolId)
             ->where('payments.status', 'paid')
-            ->where('payments.paid_date', '>=', $since)
-            ->sum('payments.amount');
+            ->whereBetween('payments.paid_date', [$windowStart, $windowEnd])
+            ->groupBy('month')
+            ->selectRaw("DATE_FORMAT(payments.paid_date, '%Y-%m') as month, SUM(payments.amount) as total")
+            ->pluck('total', 'month');
 
-        // Total overdue (late payments)
-        $totalOverdue = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
-            ->where('school_payment_plans.school_id', $schoolId)
-            ->where('payments.status', 'late')
-            ->sum('payments.amount');
+        // Pares aluno/mes com pelo menos um pagamento quitado na janela.
+        $paidStudentMonths = collect();
+        $studentIds = $activePlans->pluck('student_id')->unique()->values();
 
-        // Total pending (pending payments)
-        $totalPending = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
-            ->where('school_payment_plans.school_id', $schoolId)
-            ->where('payments.status', 'pending')
-            ->sum('payments.amount');
+        if ($studentIds->isNotEmpty()) {
+            $paidStudentMonths = Payment::whereIn('student_id', $studentIds)
+                ->where('status', 'paid')
+                ->whereBetween('paid_date', [$windowStart, $windowEnd])
+                ->distinct()
+                ->selectRaw("student_id, DATE_FORMAT(paid_date, '%Y-%m') as month")
+                ->get()
+                ->map(fn ($row) => $row->student_id . '|' . $row->month)
+                ->flip();
+        }
 
         // Monthly breakdown: subscriptions vs payments vs overdue
         $monthly = [];
@@ -54,51 +104,30 @@ class FinanceController extends Controller
             $monthEnd = $monthStart->copy()->endOfMonth();
             $monthKey = $monthStart->format('Y-m');
 
-            // Subscriptions active during this month
-            $subscriptions = \App\Models\StudentPaymentPlan::join('school_payment_plans', 'student_payment_plans.school_payment_plan_id', '=', 'school_payment_plans.id')
-                ->where('school_payment_plans.school_id', $schoolId)
-                ->where('student_payment_plans.active', true)
-                ->where('student_payment_plans.start_date', '<=', $monthEnd)
-                ->where(function($q) use ($monthStart) {
-                    $q->whereNull('student_payment_plans.end_date')
-                      ->orWhere('student_payment_plans.end_date', '>=', $monthStart);
-                })
-                ->sum('school_payment_plans.price');
+            $subscriptions = 0.0;
+            $overdue = 0.0;
 
-            // Payments received during this month
-            $revenue = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
-                ->where('school_payment_plans.school_id', $schoolId)
-                ->where('payments.status', 'paid')
-                ->whereBetween('payments.paid_date', [$monthStart, $monthEnd])
-                ->sum('payments.amount');
+            foreach ($activePlans as $plan) {
+                // Plano encerrado antes deste mes nao conta em nenhuma coluna.
+                if ($plan['end_date'] !== null && $plan['end_date'] < $monthStart) {
+                    continue;
+                }
 
-            // Overdue (active plans before this month with no paid payment in that month)
-            $activeStudentPlans = \App\Models\StudentPaymentPlan::join('school_payment_plans', 'student_payment_plans.school_payment_plan_id', '=', 'school_payment_plans.id')
-                ->where('school_payment_plans.school_id', $schoolId)
-                ->where('student_payment_plans.active', true)
-                ->where('student_payment_plans.start_date', '<', $monthStart)
-                ->where(function($q) use ($monthStart) {
-                    $q->whereNull('student_payment_plans.end_date')
-                      ->orWhere('student_payment_plans.end_date', '>=', $monthStart);
-                })
-                ->select('student_payment_plans.student_id', 'school_payment_plans.price')
-                ->get();
+                // Subscriptions active during this month
+                if ($plan['start_date'] <= $monthEnd) {
+                    $subscriptions += $plan['price'];
+                }
 
-            $overdue = 0;
-            foreach ($activeStudentPlans as $plan) {
-                $hasPaid = Payment::where('student_id', $plan->student_id)
-                    ->whereBetween('paid_date', [$monthStart, $monthEnd])
-                    ->where('status', 'paid')
-                    ->exists();
-
-                if (!$hasPaid) {
-                    $overdue += $plan->price;
+                // Overdue: plano ativo iniciado antes do mes e sem pagamento quitado nele
+                if ($plan['start_date'] < $monthStart
+                    && ! $paidStudentMonths->has($plan['student_id'] . '|' . $monthKey)) {
+                    $overdue += $plan['price'];
                 }
             }
 
-            $subscriptionsAmount = round($subscriptions ?? 0, 2);
-            $revenueAmount = round($revenue ?? 0, 2);
-            $overdueAmount = round($overdue ?? 0, 2);
+            $subscriptionsAmount = round($subscriptions, 2);
+            $revenueAmount = round((float) ($revenueByMonth[$monthKey] ?? 0), 2);
+            $overdueAmount = round($overdue, 2);
             $pending = $subscriptionsAmount - $revenueAmount;
 
             $monthly[] = [
@@ -124,7 +153,7 @@ class FinanceController extends Controller
                 DB::raw('SUM(payments.amount) as total')
             )
             ->get()
-            ->map(fn($row) => [
+            ->map(fn ($row) => [
                 'method' => $row->name ?? 'Sem método',
                 'count'  => $row->count,
                 'total'  => round($row->total, 2),
@@ -142,26 +171,18 @@ class FinanceController extends Controller
                 DB::raw('SUM(payments.amount) as total')
             )
             ->get()
-            ->map(fn($row) => [
+            ->map(fn ($row) => [
                 'plan'  => $row->name,
                 'count' => $row->count,
                 'total' => round($row->total, 2),
             ]);
 
-        // Students with late payments
-        $studentsWithLatePay = Payment::join('school_payment_plans', 'payments.school_payment_plan_id', '=', 'school_payment_plans.id')
-            ->where('school_payment_plans.school_id', $schoolId)
-            ->where('payments.status', 'late')
-            ->select('payments.student_id')
-            ->distinct()
-            ->count();
-
         return response()->json([
             'currency'                => 'BRL',
             'total_expected'          => round($totalExpected ?? 0, 2),
-            'total_revenue'           => round($totalRevenue ?? 0, 2),
-            'total_overdue'           => round($totalOverdue ?? 0, 2),
-            'total_pending'           => round($totalPending ?? 0, 2),
+            'total_revenue'           => round($totalRevenue, 2),
+            'total_overdue'           => round($totalOverdue, 2),
+            'total_pending'           => round($totalPending, 2),
             'conversion_rate'         => $totalExpected > 0 ? round(($totalRevenue / $totalExpected) * 100, 2) : 0,
             'students_with_late_pay'  => $studentsWithLatePay,
             'monthly'                 => $monthly,

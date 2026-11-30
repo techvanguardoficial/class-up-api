@@ -14,11 +14,14 @@ use Stripe\WebhookEndpoint;
 
 class StripeWebhookController extends Controller
 {
-    protected StripeClient $stripe;
+    protected ?StripeClient $stripe = null;
 
-    public function __construct()
+    /**
+     * Cliente Stripe resolvido sob demanda (ver SubscriptionController).
+     */
+    protected function stripe(): StripeClient
     {
-        $this->stripe = new StripeClient(config('services.stripe.secret'));
+        return $this->stripe ??= new StripeClient(config('services.stripe.secret'));
     }
 
     /**
@@ -28,6 +31,16 @@ class StripeWebhookController extends Controller
     {
         $payload = $request->getContent();
         $sigHeader = $request->header('Stripe-Signature');
+        $webhookSecret = config('services.stripe.webhook_secret');
+
+        // Sem segredo nao ha como verificar a assinatura: recusar em vez de
+        // processar um payload nao autenticado.
+        if (! $webhookSecret) {
+            return response()->json([
+                'error' => 'Webhook is not configured',
+                'code' => 'STRIPE_NOT_CONFIGURED',
+            ], 503);
+        }
 
         try {
             // Verify webhook signature
@@ -39,7 +52,7 @@ class StripeWebhookController extends Controller
             \Stripe\Webhook::constructEvent(
                 $payload,
                 $sigHeader,
-                config('services.stripe.webhook_secret')
+                $webhookSecret
             );
         } catch (SignatureVerificationException $e) {
             return response()->json(['error' => 'Invalid signature'], 400);

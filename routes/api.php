@@ -38,15 +38,19 @@ Route::prefix('v1')->group(function () {
         return response()->json(['status' => 'API V1 Class Up is alive!'], 200);
     });
 
-    // Public authentication routes
-    Route::post('login', [AuthController::class, 'login']);
-    Route::post('register', [AuthController::class, 'register']);
-    Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
+    // Public authentication routes (limite estreito contra forca bruta)
+    Route::middleware('throttle:auth')->group(function () {
+        Route::post('login', [AuthController::class, 'login']);
+        Route::post('register', [AuthController::class, 'register']);
+        Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
+    });
     Route::get('reset-password/{token}', function (Request $request, $token) {
         $email = $request->query('email');
-        return redirect("http://localhost/?token={$token}&email={$email}");
+        return redirect(config('app.frontend_url') . "/?token={$token}&email={$email}");
     })->name('password.reset');
-    Route::post('reset-password', [AuthController::class, 'resetPassword'])->name('password.update');
+    Route::post('reset-password', [AuthController::class, 'resetPassword'])
+        ->middleware('throttle:auth')
+        ->name('password.update');
 
     // Public plans route
     Route::get('plans', [PlanController::class, 'index']);
@@ -111,7 +115,7 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('payment-methods', PaymentMethodController::class);
             Route::apiResource('student-payment-plans', StudentPaymentPlanController::class);
             Route::apiResource('payments', PaymentController::class);
-            Route::post('payments/{id}/mark-as-paid', [PaymentController::class, 'markAsPaid'])->name('payments.markAsPaid');
+            Route::post('payments/{payment}/mark-as-paid', [PaymentController::class, 'markAsPaid'])->name('payments.markAsPaid');
 
             // Financial management routes
             Route::apiResource('products', ProductController::class);

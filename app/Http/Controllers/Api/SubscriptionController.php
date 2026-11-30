@@ -5,17 +5,35 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Subscription;
 use App\Models\Plan;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
 use Stripe\StripeClient;
 
 class SubscriptionController extends Controller
 {
-    protected StripeClient $stripe;
+    protected ?StripeClient $stripe = null;
 
-    public function __construct()
+    /**
+     * Cliente Stripe resolvido sob demanda.
+     *
+     * Instanciar no construtor derrubava todo o controller quando
+     * STRIPE_SECRET nao estava configurado, inclusive os endpoints que nao
+     * falam com o Stripe (status e checkoutCanceled).
+     */
+    protected function stripe(): StripeClient
     {
-        $this->stripe = new StripeClient(config('services.stripe.secret'));
+        $secret = config('services.stripe.secret');
+
+        if (! $secret) {
+            throw new HttpResponseException(response()->json([
+                'error' => 'Stripe is not configured',
+                'code' => 'STRIPE_NOT_CONFIGURED',
+                'message' => 'Pagamentos indisponiveis: defina STRIPE_SECRET no ambiente.',
+            ], 503));
+        }
+
+        return $this->stripe ??= new StripeClient($secret);
     }
 
     /**
@@ -29,7 +47,7 @@ class SubscriptionController extends Controller
 
         $plan = Plan::findOrFail($validated['plan_id']);
         $user = $request->user();
-        $frontendUrl = env('FRONTEND_URL', 'http://localhost:3000');
+        $frontendUrl = config('app.frontend_url');
 
         // Check if plan has Stripe price ID
         if (!$plan->stripe_price_id) {
@@ -41,7 +59,7 @@ class SubscriptionController extends Controller
 
         try {
             // Create Stripe checkout session
-            $session = $this->stripe->checkout->sessions->create([
+            $session = $this->stripe()->checkout->sessions->create([
                 'customer_email' => $user->email,
                 'line_items' => [
                     [
@@ -128,7 +146,7 @@ class SubscriptionController extends Controller
 
         try {
             // Cancel at end of period
-            $this->stripe->subscriptions->update(
+            $this->stripe()->subscriptions->update(
                 $subscription->stripe_subscription_id,
             ['cancel_at_period_end' => true]
             );
@@ -161,7 +179,7 @@ class SubscriptionController extends Controller
         }
 
         try {
-            $stripeInvoices = $this->stripe->invoices->all([
+            $stripeInvoices = $this->stripe()->invoices->all([
                 'customer' => $subscription->stripe_customer_id,
                 'limit' => 24,
             ]);
@@ -207,7 +225,7 @@ class SubscriptionController extends Controller
         }
 
         try {
-            $this->stripe->subscriptions->update(
+            $this->stripe()->subscriptions->update(
                 $subscription->stripe_subscription_id,
             ['cancel_at_period_end' => false]
             );
@@ -241,7 +259,7 @@ class SubscriptionController extends Controller
 
         try {
             // Retrieve the checkout session from Stripe
-            $session = $this->stripe->checkout->sessions->retrieve($sessionId);
+            $session = $this->stripe()->checkout->sessions->retrieve($sessionId);
 
             // Get user from metadata
             $userId = $session->metadata->user_id ?? null;
@@ -264,7 +282,7 @@ class SubscriptionController extends Controller
             }
 
             // Get the subscription from Stripe
-            $stripeSubscription = $this->stripe->subscriptions->retrieve($session->subscription);
+            $stripeSubscription = $this->stripe()->subscriptions->retrieve($session->subscription);
 
             // Get plan from database
             $plan = Plan::findOrFail($planId);
@@ -312,7 +330,7 @@ class SubscriptionController extends Controller
      */
     public function checkoutCanceled(Request $request)
     {
-        $frontendUrl = env('FRONTEND_URL', 'http://localhost:3000');
+        $frontendUrl = config('app.frontend_url');
         return redirect($frontendUrl . '/subscription/canceled');
     }
 }

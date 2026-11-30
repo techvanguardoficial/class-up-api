@@ -11,6 +11,19 @@ use Illuminate\Support\Facades\DB;
 
 class StudentController extends Controller
 {
+    /**
+     * Admin da própria escola, ou responsável/aluno vinculado ao registro.
+     */
+    private function canManageStudent($user, Student $student): bool
+    {
+        if ($user->role === 'admin') {
+            return $user->school_id !== null && $user->school_id === $student->school_id;
+        }
+
+        return $student->user_id === $user->id
+            || $student->guardians()->where('user_id', $user->id)->exists();
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -95,45 +108,27 @@ class StudentController extends Controller
 
     public function show(Request $request, Student $student)
     {
-        $user = $request->user();
-        $role = $user->role;
-
-        if ($role === 'admin') {
-            if ($user->school_id !== $student->school_id) {
-                return response()->json(['message' => 'Acesso negado.'], 403);
-            }
-            return response()->json($student->load(
-                'user',
-                'guardians',
-                'studentPaymentPlans.schoolPaymentPlan',
-                'payments',
-                'attendances',
-                'enrollments.classroom.classSessions.instructor',
-                'enrollments.grades'
-            ));
-        } else {
-            // Check if user is guardian of this student or if user is the student
-            $isGuardian = $student->guardians()->where('user_id', $user->id)->exists();
-            $isStudent = $student->user_id === $user->id;
-
-            if (!$isGuardian && !$isStudent) {
-                return response()->json(['message' => 'Acesso negado.'], 403);
-            }
-
-            return response()->json($student->load(
-                'user',
-                'guardians',
-                'studentPaymentPlans.schoolPaymentPlan',
-                'payments',
-                'attendances',
-                'enrollments.classroom.classSessions.instructor',
-                'enrollments.grades'
-            ));
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
         }
+
+        return response()->json($student->load(
+            'user',
+            'guardians',
+            'studentPaymentPlans.schoolPaymentPlan',
+            'payments',
+            'attendances',
+            'enrollments.classroom.classSessions.instructor',
+            'enrollments.grades'
+        ));
     }
 
     public function update(Request $request, Student $student)
     {
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
+        }
+
         $validated = $request->validate([
             'name' => 'string|max:255',
             'email' => 'email|unique:students,email,' . $student->id,
@@ -152,8 +147,12 @@ class StudentController extends Controller
         return response()->json($student);
     }
 
-    public function destroy(Student $student)
+    public function destroy(Request $request, Student $student)
     {
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
+        }
+
         $student->delete();
         return response()->json(null, Response::HTTP_NO_CONTENT);
     }

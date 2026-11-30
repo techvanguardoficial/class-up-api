@@ -6,12 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\StudentPaymentPlan;
 use App\Models\Student;
 use App\Models\SchoolPaymentPlan;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 
 class StudentPaymentPlanController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index()
     {
         $schoolId = Auth::user()->school_id;
@@ -66,11 +69,15 @@ class StudentPaymentPlanController extends Controller
 
     public function show(StudentPaymentPlan $studentPaymentPlan)
     {
+        $this->requireStudentInSchool($studentPaymentPlan->student_id);
+
         return response()->json($studentPaymentPlan);
     }
 
     public function update(Request $request, StudentPaymentPlan $studentPaymentPlan)
     {
+        $this->requireStudentInSchool($studentPaymentPlan->student_id);
+
         $validated = $request->validate([
             'due_day' => 'nullable|integer|between:1,31',
             'active' => 'boolean',
@@ -98,6 +105,8 @@ class StudentPaymentPlanController extends Controller
 
     public function destroy(StudentPaymentPlan $studentPaymentPlan)
     {
+        $this->requireStudentInSchool($studentPaymentPlan->student_id);
+
         $studentPaymentPlan->delete();
 
         return response()->json(null, Response::HTTP_NO_CONTENT);

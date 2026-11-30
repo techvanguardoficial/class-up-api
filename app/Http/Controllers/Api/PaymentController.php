@@ -7,12 +7,15 @@ use App\Models\Payment;
 use App\Models\Student;
 use App\Models\SchoolPaymentPlan;
 use App\Models\PaymentMethod;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 
 class PaymentController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index(Request $request)
     {
         $schoolId = Auth::user()->school_id;
@@ -86,11 +89,15 @@ class PaymentController extends Controller
 
     public function show(Payment $payment)
     {
+        $this->requireStudentInSchool($payment->student_id);
+
         return response()->json($payment);
     }
 
     public function update(Request $request, Payment $payment)
     {
+        $this->requireStudentInSchool($payment->student_id);
+
         // Cannot edit if already paid
         if ($payment->status === 'paid') {
             return response()->json([
@@ -130,6 +137,8 @@ class PaymentController extends Controller
 
     public function destroy(Payment $payment)
     {
+        $this->requireStudentInSchool($payment->student_id);
+
         $payment->delete();
 
         return response()->json(null, Response::HTTP_NO_CONTENT);
@@ -137,6 +146,8 @@ class PaymentController extends Controller
 
     public function markAsPaid(Request $request, Payment $payment)
     {
+        $this->requireStudentInSchool($payment->student_id);
+
         $validated = $request->validate([
             'paid_date' => 'nullable|date',
         ]);

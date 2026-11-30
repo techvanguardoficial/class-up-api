@@ -12,6 +12,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Aplica o limitador "api" (definido em AppServiceProvider) a todo
+        // o grupo de rotas da API, que antes rodava sem nenhum limite.
+        $middleware->throttleApi();
+
         $middleware->alias([
             'validate.subscription' => \App\Http\Middleware\ValidateSubscription::class,
         ]);

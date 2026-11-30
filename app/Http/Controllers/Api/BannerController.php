@@ -4,15 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Banner;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class BannerController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index(Request $request)
     {
-        $user = $request->user();
-        return response()->json(Banner::where('school_id', $user->school_id)->get());
+        return response()->json(Banner::where('school_id', $this->currentSchoolId())->get());
     }
 
     public function store(Request $request)
@@ -33,11 +35,15 @@ class BannerController extends Controller
 
     public function show(Banner $banner)
     {
+        $this->requireSameSchool($banner->school_id);
+
         return response()->json($banner);
     }
 
     public function update(Request $request, Banner $banner)
     {
+        $this->requireSameSchool($banner->school_id);
+
         $validated = $request->validate([
             'name' => 'string|max:255',
             'description' => 'string|max:500',
@@ -53,6 +59,8 @@ class BannerController extends Controller
 
     public function destroy(Banner $banner)
     {
+        $this->requireSameSchool($banner->school_id);
+
         $banner->delete();
         return response()->json(null, Response::HTTP_NO_CONTENT);
     }

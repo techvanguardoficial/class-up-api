@@ -56,6 +56,35 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Frontend URL
+    |--------------------------------------------------------------------------
+    |
+    | Base da SPA que consome esta API. Usada nos redirects de checkout do
+    | Stripe e de reset de senha. Fica em config (e nao em env() direto no
+    | controller) para continuar funcionando com `php artisan config:cache`.
+    |
+    */
+
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Rate Limits
+    |--------------------------------------------------------------------------
+    |
+    | Requisicoes por minuto. "api" vale para todo o grupo de rotas da API;
+    | "auth" e "auth_per_ip" protegem login, registro e recuperacao de senha.
+    |
+    */
+
+    'rate_limits' => [
+        'api' => env('RATE_LIMIT_API', 60),
+        'auth' => env('RATE_LIMIT_AUTH', 5),
+        'auth_per_ip' => env('RATE_LIMIT_AUTH_PER_IP', 20),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

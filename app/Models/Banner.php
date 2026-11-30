@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToSchool;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Banner extends Model
 {
-    use SoftDeletes;
+    use BelongsToSchool, SoftDeletes;
     protected $fillable = [
         'school_id',
         'name',
@@ -17,9 +18,4 @@ class Banner extends Model
         'position',
         'link',
     ];
-
-    public function school()
-    {
-        return $this->belongsTo(School::class);
-    }
 }
