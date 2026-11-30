@@ -235,6 +235,12 @@ Authorization: Bearer {seu_token_aqui}
 Content-Type: application/json
 ```
 
+> **Listagens sao paginadas.** Todas as colecoes respondem no formato do
+> paginator do Laravel (`data`, `total`, `per_page`, ...) e aceitam
+> `?per_page=` (maximo 100). A ficha do aluno (`GET /students/{id}`) traz
+> apenas responsaveis e plano; historico vem dos sub-recursos
+> `/students/{id}/enrollments`, `/payments`, `/attendances` e `/grades`.
+
 ### 🎯 Principais Endpoints
 
 #### Autenticação
@@ -379,6 +385,69 @@ class-up-api/
 ├── tests/                       # Testes automatizados
 ├── class_up_api_postman_collection.json # Coleção Postman
 └── README.md                    # Esta documentação
+```
+
+---
+
+## 👥 Cadastro, convites e verificacao de e-mail
+
+Nao existe registro publico com papel de admin. Os caminhos sao:
+
+```bash
+# primeira escola da instalacao (cria escola + admin ja verificado)
+php artisan school:create --name="Colegio Central" --admin-email=diretor@exemplo.com \
+    --admin-name=Ana --admin-last-name=Souza
+```
+
+| Acao | Endpoint |
+|---|---|
+| Admin emite convite (`role` admin ou user) | `POST /api/v1/invites` |
+| Listar / revogar convites | `GET /api/v1/invites`, `DELETE /api/v1/invites/{id}` |
+| Cadastro com convite | `POST /api/v1/register` (campo `invite_code`) |
+| Reenviar confirmacao de e-mail | `POST /api/v1/email/verification-notification` |
+| Confirmar e-mail (link assinado) | `GET /api/v1/email/verify/{id}/{hash}` |
+
+O `invite_code` aceita um convite emitido (`school_invites`, que define o
+papel, pode ter e-mail fixo, validade e numero de usos) ou o codigo da
+propria escola, que continua valendo como convite de responsavel.
+
+Enquanto o e-mail nao for confirmado, os recursos respondem **403** com
+"not verified"; `/me`, `/logout` e o reenvio continuam acessiveis.
+
+---
+
+## 🛰️ Tempo real (Reverb)
+
+```bash
+php artisan reverb:start
+```
+
+Canal privado por escola: `private-school.{school_id}`, autorizado apenas
+para usuarios daquele tenant (`routes/channels.php`). O frontend autentica em
+`POST /api/broadcasting/auth` com o token do Sanctum.
+
+Evento publicado hoje: `attendance.recorded`, a cada presenca registrada ou
+alterada, com aluno, aula, status e data - base do painel de presenca ao vivo.
+
+---
+
+## 🧾 Planos e limites de uso
+
+As rotas declaram a feature exigida (ex.: `validate.subscription:gerenciar_notas`)
+e o plano define quais features libera e com qual limite mensal
+(`feature_plans.limit`, nulo = ilimitado). O consumo fica em `feature_usage`;
+emitir certificado conta no mes corrente.
+
+A checagem e **falha-aberta**: plano que nao declara nenhuma feature libera
+tudo, para nao bloquear quem assinou antes do catalogo existir. Respostas:
+`FEATURE_UNAVAILABLE` (nao incluida no plano) e `FEATURE_LIMIT_EXCEEDED`
+(limite do mes atingido).
+
+Reconciliacao com o Stripe (rede de seguranca para webhook perdido), agendada
+as 03:30:
+
+```bash
+php artisan subscriptions:reconcile --dry-run
 ```
 
 ---

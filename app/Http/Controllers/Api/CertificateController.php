@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
+use App\Traits\PaginatesRequests;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -11,11 +12,17 @@ use Illuminate\Support\Str;
 
 class CertificateController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(Certificate::with(['student', 'template'])->get());
+        return response()->json(
+            Certificate::with(['student', 'template'])
+                ->orderByDesc('issue_date')
+                ->paginate($this->perPage($request))
+        );
     }
 
     public function store(Request $request)
@@ -31,6 +38,10 @@ class CertificateController extends Controller
         $validated['code'] = Str::upper(Str::random(10));
 
         $certificate = Certificate::create($validated);
+
+        // Consumo do mes para o limite do plano (gerar_certificados).
+        $request->user()->subscription?->incrementFeatureUsage('gerar_certificados');
+
         return response()->json($certificate, Response::HTTP_CREATED);
     }
 

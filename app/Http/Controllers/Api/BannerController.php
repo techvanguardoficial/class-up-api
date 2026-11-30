@@ -4,17 +4,22 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Banner;
+use App\Traits\PaginatesRequests;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class BannerController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
     public function index(Request $request)
     {
-        return response()->json(Banner::where('school_id', $this->currentSchoolId())->get());
+        return response()->json(
+            Banner::where('school_id', $this->currentSchoolId())->paginate($this->perPage($request))
+        );
     }
 
     public function store(Request $request)

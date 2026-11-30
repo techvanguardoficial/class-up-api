@@ -4,15 +4,21 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Traits\PaginatesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class ProductController extends Controller
 {
+    use PaginatesRequests;
+
     public function index(Request $request)
     {
         $user = $request->user();
-        return response()->json(Product::where('school_id', $user->school_id)->get());
+
+        return response()->json(
+            Product::where('school_id', $user->school_id)->paginate($this->perPage($request))
+        );
     }
 
     public function store(Request $request)

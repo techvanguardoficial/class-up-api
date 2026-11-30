@@ -12,78 +12,127 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Models\School;
 use App\Models\Guardian;
+use App\Models\SchoolInvite;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
 
 class AuthController extends Controller
 {
+    /**
+     * Cadastro por convite.
+     *
+     * Nao existe mais criacao publica de escola com papel de admin: o papel
+     * vem do convite (SchoolInvite), e o codigo da propria escola continua
+     * valendo como convite de responsavel. A primeira escola de uma
+     * instalacao nasce pelo comando artisan school:create.
+     */
     public function register(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'phone' => 'required|string|max:20',
-            'role' => 'required|string|in:admin,user',
             'password' => 'required|string|confirmed|min:8',
-
-            // Fields for creating a new school (required only for admin)
-            'school_name' => 'required_if:role,admin|string|max:255',
-            'school_type_id' => 'required_if:role,admin|exists:school_types,id',
-
-            // Field for joining an existing school (required for users)
-            'invite_code' => 'required_unless:role,admin|exists:schools,invite_code',
+            'invite_code' => 'required|string|max:40',
         ]);
 
-        return DB::transaction(function () use ($request) {
-            // 1. Create User first
+        [$school, $role, $invite] = $this->resolveInvite($validated['invite_code'], $validated['email']);
+
+        $user = DB::transaction(function () use ($validated, $school, $role, $invite) {
             $user = User::create([
-                'name' => $request->name,
-                'last_name' => $request->last_name,
-                'email' => $request->email,
-                'password' => Hash::make($request->password),
-                'role' => $request->role,
+                'name' => $validated['name'],
+                'last_name' => $validated['last_name'],
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+                'role' => $role,
+                'school_id' => $school->id,
             ]);
 
-            // 2. Handle School association
-            if ($request->role === 'admin') {
-                // Create a new school for the admin
-                $school = School::create([
-                    'name' => $request->school_name,
-                    'phone' => $request->phone,
-                    'school_type_id' => $request->school_type_id,
-                    'owner_id' => $user->id,
-                    'slug' => Str::slug($request->school_name),
-                    'invite_code' => strtoupper(Str::random(6)),
-                    'active' => true,
-                ]);
-
-                // Link admin to their new school
-                $user->update(['school_id' => $school->id]);
-            }
-            else {
-
-                $school = School::where('invite_code', $request->invite_code)->first();
-
-                if (!$school) {
-                    throw ValidationException::withMessages([
-                        'invite_code' => ['Código de convite inválido.'],
-                    ]);
-                }
-
-                // Link non-admin user to the existing school provided
-                $user->update(['school_id' => $school->id]);
-
-                $guardian = Guardian::create([
+            if ($role !== 'admin') {
+                Guardian::withoutGlobalScopes()->create([
                     'user_id' => $user->id,
                     'school_id' => $school->id,
-                    'name' => $user->name,
-                    'phone' => $user->phone,
+                    'name' => trim($validated['name'] . ' ' . $validated['last_name']),
+                    'phone' => preg_replace('/\D+/', '', $validated['phone']),
                 ]);
             }
 
-            $token = $user->createToken('auth_token')->plainTextToken;
+            $invite?->markUsed();
 
-            return response()->json(['token' => $token, 'user' => $user->load('school')], 201);
+            return $user;
         });
+
+        // O acesso aos recursos fica bloqueado (409) ate confirmar o e-mail.
+        $user->sendEmailVerificationNotification();
+
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        return response()->json([
+            'token' => $token,
+            'user' => $user->load('school'),
+            'email_verified' => false,
+            'message' => 'Cadastro criado. Confirme o e-mail para liberar o acesso.',
+        ], 201);
+    }
+
+    /**
+     * Resolve o convite informado: SchoolInvite ou o codigo da escola.
+     *
+     * @return array{0: \App\Models\School, 1: string, 2: ?SchoolInvite}
+     */
+    private function resolveInvite(string $code, string $email): array
+    {
+        $invite = SchoolInvite::withoutGlobalScopes()
+            ->where('code', $code)
+            ->usable()
+            ->first();
+
+        if ($invite && $invite->matchesEmail($email)) {
+            $school = School::find($invite->school_id);
+
+            if ($school) {
+                return [$school, $invite->role, $invite];
+            }
+        }
+
+        // Compatibilidade: o codigo da escola convida responsaveis.
+        $school = School::where('invite_code', $code)->first();
+
+        if (! $school) {
+            throw ValidationException::withMessages([
+                'invite_code' => ['Codigo de convite invalido ou expirado.'],
+            ]);
+        }
+
+        return [$school, 'user', null];
+    }
+
+    /**
+     * Confirma o e-mail a partir do link assinado e volta para o frontend.
+     */
+    public function verifyEmail(EmailVerificationRequest $request)
+    {
+        if (! $request->user()->hasVerifiedEmail()) {
+            $request->user()->markEmailAsVerified();
+            event(new Verified($request->user()));
+        }
+
+        return redirect(config('app.frontend_url') . '/?email_verified=1');
+    }
+
+    /**
+     * Reenvia o e-mail de confirmacao.
+     */
+    public function resendVerificationEmail(Request $request)
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return response()->json(['message' => 'E-mail ja confirmado.']);
+        }
+
+        $request->user()->sendEmailVerificationNotification();
+
+        return response()->json(['message' => 'E-mail de confirmacao reenviado.']);
     }
 
     public function login(Request $request)

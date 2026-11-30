@@ -73,6 +73,7 @@ class StripeWebhookController extends Controller
 
         try {
             match ($event->type) {
+                'checkout.session.completed' => $this->handleCheckoutCompleted($event),
                 'customer.subscription.created' => $this->handleSubscriptionCreated($event),
                 'customer.subscription.updated' => $this->handleSubscriptionUpdated($event),
                 'customer.subscription.deleted' => $this->handleSubscriptionDeleted($event),
@@ -116,6 +117,50 @@ class StripeWebhookController extends Controller
             // acesso bloqueado ate o pagamento ser regularizado.
             default => 'expired',
         };
+    }
+
+    /**
+     * Checkout concluido.
+     *
+     * E o primeiro evento que o Stripe envia depois do pagamento, e o unico
+     * que carrega os metadados que ligam a sessao ao usuario e ao plano.
+     * Antes era ignorado, e a assinatura so aparecia se
+     * customer.subscription.created chegasse com metadata.
+     */
+    private function handleCheckoutCompleted(Event $event): void
+    {
+        $session = $event->data->object;
+        $metadata = $session->metadata ?? null;
+
+        if (! $metadata || ! isset($metadata->user_id, $metadata->plan_id)) {
+            return;
+        }
+
+        $user = User::find($metadata->user_id);
+        $plan = Plan::find($metadata->plan_id);
+
+        if (! $user || ! $plan) {
+            return;
+        }
+
+        $stripeSubscriptionId = is_string($session->subscription ?? null)
+            ? $session->subscription
+            : ($session->subscription->id ?? null);
+
+        Subscription::updateOrCreate(
+            [
+                'user_id' => $user->id,
+                'school_id' => $user->school_id,
+            ],
+            array_filter([
+                'plan_id' => $plan->id,
+                'stripe_customer_id' => is_string($session->customer ?? null) ? $session->customer : null,
+                'stripe_subscription_id' => $stripeSubscriptionId,
+                'status' => 'active',
+                'payment_method' => 'stripe',
+                'starts_at' => now(),
+            ], fn ($value) => $value !== null)
+        );
     }
 
     /**

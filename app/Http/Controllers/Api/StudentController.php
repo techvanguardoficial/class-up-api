@@ -4,13 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Student;
+use App\Models\Grade;
 use App\Models\Guardian;
+use App\Traits\PaginatesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 
 class StudentController extends Controller
 {
+    use PaginatesRequests;
+
     /**
      * Admin da própria escola, ou responsável/aluno vinculado ao registro.
      */
@@ -106,6 +110,13 @@ class StudentController extends Controller
         });
     }
 
+    /**
+     * Ficha do aluno.
+     *
+     * Carrega apenas o que e limitado por natureza (responsaveis e plano de
+     * pagamento). Historico de matriculas, pagamentos, frequencia e notas
+     * cresce sem teto e saiu para sub-recursos paginados.
+     */
     public function show(Request $request, Student $student)
     {
         if (! $this->canManageStudent($request->user(), $student)) {
@@ -115,12 +126,78 @@ class StudentController extends Controller
         return response()->json($student->load(
             'user',
             'guardians',
-            'studentPaymentPlans.schoolPaymentPlan',
-            'payments',
-            'attendances',
-            'enrollments.classroom.classSessions.instructor',
-            'enrollments.grades'
+            'studentPaymentPlans.schoolPaymentPlan'
         ));
+    }
+
+    /**
+     * Matriculas do aluno.
+     */
+    public function enrollments(Request $request, Student $student)
+    {
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
+        }
+
+        return response()->json(
+            $student->enrollments()
+                ->with('classroom')
+                ->orderByDesc('year')
+                ->paginate($this->perPage($request))
+        );
+    }
+
+    /**
+     * Pagamentos do aluno.
+     */
+    public function payments(Request $request, Student $student)
+    {
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
+        }
+
+        $query = $student->payments()->with(['schoolPaymentPlan', 'paymentMethod']);
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->query('status'));
+        }
+
+        return response()->json(
+            $query->orderByDesc('due_date')->paginate($this->perPage($request))
+        );
+    }
+
+    /**
+     * Frequencia do aluno.
+     */
+    public function attendances(Request $request, Student $student)
+    {
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
+        }
+
+        return response()->json(
+            $student->attendances()
+                ->with('classSession')
+                ->orderByDesc('date')
+                ->paginate($this->perPage($request))
+        );
+    }
+
+    /**
+     * Notas do aluno, por matricula.
+     */
+    public function grades(Request $request, Student $student)
+    {
+        if (! $this->canManageStudent($request->user(), $student)) {
+            return response()->json(['message' => 'Acesso negado.'], 403);
+        }
+
+        return response()->json(
+            Grade::whereIn('enrollment_id', $student->enrollments()->select('id'))
+                ->with(['subject', 'enrollment:id,classroom_id,year'])
+                ->paginate($this->perPage($request))
+        );
     }
 
     public function update(Request $request, Student $student)

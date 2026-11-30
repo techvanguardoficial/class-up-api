@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\SubjectController;
 use App\Http\Controllers\Api\EnrollmentController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\GradeController;
+use App\Http\Controllers\Api\SchoolInviteController;
 use App\Http\Controllers\Api\SchoolTypeController;
 use App\Http\Controllers\Api\ModalityController;
 use App\Http\Controllers\Api\SubscriptionController;
@@ -53,6 +54,11 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:auth')
         ->name('password.update');
 
+    // Confirmacao de e-mail pelo link assinado enviado no cadastro
+    Route::get('email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])
+        ->middleware(['auth:sanctum', 'signed', 'throttle:auth'])
+        ->name('verification.verify');
+
     // Public plans route
     Route::get('plans', [PlanController::class, 'index']);
 
@@ -73,6 +79,14 @@ Route::prefix('v1')->group(function () {
         // Authentication endpoints
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
+        Route::post('email/verification-notification', [AuthController::class, 'resendVerificationEmail'])
+            ->middleware('throttle:auth')
+            ->name('verification.send');
+
+        // Convites da escola (somente admin)
+        Route::get('invites', [SchoolInviteController::class, 'index'])->name('invites.index');
+        Route::post('invites', [SchoolInviteController::class, 'store'])->name('invites.store');
+        Route::delete('invites/{invite}', [SchoolInviteController::class, 'destroy'])->name('invites.destroy');
 
         // Subscription management (requires authentication but NOT subscription validation)
         Route::get('subscription/status', [SubscriptionController::class, 'status']);
@@ -88,16 +102,20 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('modalities', ModalityController::class)->except('index');
 
         // Dashboard & Finance (require subscription)
-        Route::middleware('validate.subscription')->group(function () {
-            Route::get('dashboard/student-growth', [DashboardController::class, 'studentGrowth']);
-            Route::get('finance/summary', [FinanceController::class, 'summary']);
-        });
+        Route::get('dashboard/student-growth', [DashboardController::class, 'studentGrowth'])
+            ->middleware('validate.subscription:relatorios_basicos');
+        Route::get('finance/summary', [FinanceController::class, 'summary'])
+            ->middleware('validate.subscription:relatorios_avancados');
 
         // Student endpoints (no subscription required)
-        Route::apiResource('students', StudentController::class);
+        Route::get('students/{student}/enrollments', [StudentController::class, 'enrollments'])->name('students.enrollments');
+        Route::get('students/{student}/payments', [StudentController::class, 'payments'])->name('students.payments');
+        Route::get('students/{student}/attendances', [StudentController::class, 'attendances'])->name('students.attendances');
+        Route::get('students/{student}/grades', [StudentController::class, 'grades'])->name('students.grades');
+        Route::apiResource('students', StudentController::class)->middleware('verified');
 
         // Classes endpoint (no subscription required - users need to see their dependents' classes)
-        Route::apiResource('classes', ClassSessionController::class);
+        Route::apiResource('classes', ClassSessionController::class)->middleware('verified');
 
         // Guardian subscriptions endpoint (no subscription required - users need to see their payment plans)
         Route::get('guardians/subscriptions', [GuardianController::class, 'subscriptions'])->name('guardians.subscriptions');
@@ -108,20 +126,26 @@ Route::prefix('v1')->group(function () {
         Route::put('guardians/me/phone', [GuardianController::class, 'updateMyPhone'])->name('guardians.updateMyPhone');
 
         // All protected routes that require active subscription
-        Route::middleware('validate.subscription')->group(function () {
-            Route::apiResource('certificate-templates', CertificateTemplateController::class);
-            Route::apiResource('certificates', CertificateController::class);
+        Route::middleware(['verified', 'validate.subscription'])->group(function () {
+            Route::apiResource('certificate-templates', CertificateTemplateController::class)
+                ->middleware('validate.subscription:gerar_certificados');
+            Route::apiResource('certificates', CertificateController::class)
+                ->middleware('validate.subscription:gerar_certificados');
 
             // Antes do apiResource, senao {guardian} captura estes caminhos.
             Route::get('guardians/missing-phone', [GuardianController::class, 'missingPhone'])->name('guardians.missingPhone');
             Route::put('guardians/{guardian}/phone', [GuardianController::class, 'updatePhone'])->name('guardians.updatePhone');
             Route::apiResource('guardians', GuardianController::class);
             Route::apiResource('instructors', InstructorController::class);
-            Route::apiResource('classrooms', ClassroomController::class);
+            Route::apiResource('classrooms', ClassroomController::class)
+                ->middleware('validate.subscription:gerenciar_turmas');
             Route::apiResource('subjects', SubjectController::class);
-            Route::apiResource('enrollments', EnrollmentController::class);
-            Route::apiResource('attendances', AttendanceController::class);
-            Route::apiResource('grades', GradeController::class);
+            Route::apiResource('enrollments', EnrollmentController::class)
+                ->middleware('validate.subscription:gerenciar_turmas');
+            Route::apiResource('attendances', AttendanceController::class)
+                ->middleware('validate.subscription:rastrear_frequencia');
+            Route::apiResource('grades', GradeController::class)
+                ->middleware('validate.subscription:gerenciar_notas');
 
             // Payment system routes
             Route::apiResource('school-payment-plans', SchoolPaymentPlanController::class);

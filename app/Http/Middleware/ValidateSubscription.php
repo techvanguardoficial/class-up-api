@@ -38,6 +38,12 @@ class ValidateSubscription
 
         // Check if user has access to specific feature (if required)
         if ($feature) {
+            // Falha-aberta: plano que nao declara nenhuma feature libera
+            // tudo. Evita bloquear quem assinou antes do catalogo existir.
+            if (! $subscription->plan || ! $subscription->plan->features()->exists()) {
+                return $next($request);
+            }
+
             if (!$subscription->hasFeature($feature)) {
                 return response()->json([
                     'error' => "Feature '{$feature}' not available",

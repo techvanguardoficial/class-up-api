@@ -82,8 +82,8 @@ class SchoolScopeTest extends TestCase
 
         $this->getJson('/api/v1/banners')
             ->assertOk()
-            ->assertJsonCount(1)
-            ->assertJsonPath('0.name', 'Meu banner');
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.name', 'Meu banner');
     }
 
     public function test_admin_cannot_read_payment_of_another_school(): void

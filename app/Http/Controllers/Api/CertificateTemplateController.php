@@ -4,14 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\CertificateTemplate;
+use App\Traits\PaginatesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class CertificateTemplateController extends Controller
 {
-    public function index()
+    use PaginatesRequests;
+
+    public function index(Request $request)
     {
-        return response()->json(CertificateTemplate::all());
+        return response()->json(CertificateTemplate::paginate($this->perPage($request)));
     }
 
     public function store(Request $request)

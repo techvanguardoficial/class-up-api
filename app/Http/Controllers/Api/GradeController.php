@@ -4,16 +4,29 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Grade;
+use App\Traits\PaginatesRequests;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 
 class GradeController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(Grade::with(['enrollment', 'subject'])->get());
+        $query = Grade::with(['enrollment', 'subject']);
+
+        if ($request->filled('enrollment_id')) {
+            $query->where('enrollment_id', $request->query('enrollment_id'));
+        }
+
+        if ($request->filled('subject_id')) {
+            $query->where('subject_id', $request->query('subject_id'));
+        }
+
+        return response()->json($query->paginate($this->perPage($request)));
     }
 
     public function store(Request $request)

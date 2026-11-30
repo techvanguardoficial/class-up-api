@@ -14,3 +14,10 @@ Schedule::command('payments:remind-overdue')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping()
     ->onOneServer();
+
+// Rede de seguranca para webhook do Stripe perdido.
+Schedule::command('subscriptions:reconcile')
+    ->dailyAt('03:30')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping()
+    ->onOneServer();

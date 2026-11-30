@@ -174,15 +174,17 @@ class Subscription extends Model
 
         $month = now()->format('Y-m');
 
-        FeatureUsage::updateOrCreate(
+        // O updateOrCreate com DB::raw('count + n') quebrava na criacao:
+        // o INSERT nao tem a coluna para somar. Cria com zero e incrementa.
+        $usage = FeatureUsage::firstOrCreate(
             [
                 'subscription_id' => $this->id,
                 'feature_id' => $feature->id,
                 'month' => $month,
             ],
-            [
-                'count' => \DB::raw("count + {$count}"),
-            ]
+            ['count' => 0]
         );
+
+        $usage->increment('count', $count);
     }
 }

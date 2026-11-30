@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Subject;
+use App\Traits\PaginatesRequests;
 use Illuminate\Http\Request;
 
 class SubjectController extends Controller
 {
-    public function index()
+    use PaginatesRequests;
+
+    public function index(Request $request)
     {
-        return response()->json(Subject::all());
+        return response()->json(Subject::paginate($this->perPage($request)));
     }
 
     public function store(Request $request)

@@ -4,15 +4,23 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Expense;
+use App\Traits\PaginatesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class ExpenseController extends Controller
 {
+    use PaginatesRequests;
+
     public function index(Request $request)
     {
         $user = $request->user();
-        return response()->json(Expense::where('school_id', $user->school_id)->with(['user'])->get());
+
+        return response()->json(
+            Expense::where('school_id', $user->school_id)
+                ->with(['user'])
+                ->paginate($this->perPage($request))
+        );
     }
 
     public function store(Request $request)

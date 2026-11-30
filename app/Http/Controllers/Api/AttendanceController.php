@@ -3,17 +3,35 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Events\AttendanceRecorded;
 use App\Models\Attendance;
+use App\Traits\PaginatesRequests;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 
 class AttendanceController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(Attendance::with(['classSession', 'student'])->get());
+        $query = Attendance::with(['classSession', 'student']);
+
+        if ($request->filled('student_id')) {
+            $query->where('student_id', $request->query('student_id'));
+        }
+
+        if ($request->filled('class_session_id')) {
+            $query->where('class_session_id', $request->query('class_session_id'));
+        }
+
+        if ($request->filled('date')) {
+            $query->whereDate('date', $request->query('date'));
+        }
+
+        return response()->json($query->orderByDesc('date')->paginate($this->perPage($request)));
     }
 
     public function store(Request $request)
@@ -26,6 +44,10 @@ class AttendanceController extends Controller
         ]);
 
         $attendance = Attendance::create($validated);
+
+        // Painel ao vivo da escola (canal privado school.{id}).
+        AttendanceRecorded::dispatch($attendance);
+
         return response()->json($attendance, 201);
     }
 
@@ -44,6 +66,9 @@ class AttendanceController extends Controller
         ]);
 
         $attendance->update($validated);
+
+        AttendanceRecorded::dispatch($attendance);
+
         return response()->json($attendance);
     }
 

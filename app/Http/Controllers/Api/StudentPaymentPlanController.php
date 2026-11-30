@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\StudentPaymentPlan;
+use App\Traits\PaginatesRequests;
 use App\Models\Student;
 use App\Models\SchoolPaymentPlan;
 use App\Traits\EnforcesSchoolAccess;
@@ -13,15 +14,17 @@ use Illuminate\Support\Facades\Auth;
 
 class StudentPaymentPlanController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
-    public function index()
+    public function index(Request $request)
     {
-        $schoolId = Auth::user()->school_id;
+        $schoolId = $this->currentSchoolId();
 
         $studentPaymentPlans = StudentPaymentPlan::whereHas('student', function ($query) use ($schoolId) {
             $query->where('school_id', $schoolId);
-        })->with(['student', 'schoolPaymentPlan'])->get();
+        })->with(['student', 'schoolPaymentPlan'])->paginate($this->perPage($request));
 
         return response()->json($studentPaymentPlans);
     }

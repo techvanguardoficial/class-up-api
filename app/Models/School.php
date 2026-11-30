@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 class School extends Model
 {
@@ -20,6 +21,37 @@ class School extends Model
         'active',
         'invite_code'
     ];
+
+    /**
+     * Slug livre para o nome informado.
+     *
+     * A coluna e unique: sem o sufixo, duas escolas de mesmo nome
+     * derrubavam o cadastro com erro 500.
+     */
+    public static function uniqueSlug(string $name): string
+    {
+        $base = Str::slug($name) ?: 'escola';
+        $slug = $base;
+        $suffix = 1;
+
+        while (static::withTrashed()->where('slug', $slug)->exists()) {
+            $slug = $base . '-' . ++$suffix;
+        }
+
+        return $slug;
+    }
+
+    /**
+     * Codigo de convite ainda nao usado.
+     */
+    public static function uniqueInviteCode(int $length = 6): string
+    {
+        do {
+            $code = Str::upper(Str::random($length));
+        } while (static::withTrashed()->where('invite_code', $code)->exists());
+
+        return $code;
+    }
 
     public function owner()
     {

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
+use App\Traits\PaginatesRequests;
 use App\Models\Student;
 use App\Models\SchoolPaymentPlan;
 use App\Models\PaymentMethod;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Auth;
 
 class PaymentController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
     public function index(Request $request)
@@ -45,9 +48,9 @@ class PaymentController extends Controller
             $query->whereDate('due_date', '<=', $request->query('end_date'));
         }
 
-        $payments = $query->get();
-
-        return response()->json($payments);
+        return response()->json(
+            $query->orderByDesc('due_date')->paginate($this->perPage($request))
+        );
     }
 
     public function store(Request $request)

@@ -11,6 +11,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    ->withBroadcasting(
+        __DIR__.'/../routes/channels.php',
+        // SPA autentica no canal com o token do Sanctum.
+        ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
+    )
     ->withMiddleware(function (Middleware $middleware): void {
         // Aplica o limitador "api" (definido em AppServiceProvider) a todo
         // o grupo de rotas da API, que antes rodava sem nenhum limite.

@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Enrollment;
+use App\Traits\PaginatesRequests;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 
 class EnrollmentController extends Controller
 {
+    use PaginatesRequests;
+
     use EnforcesSchoolAccess;
 
     public function index(Request $request)
@@ -27,7 +30,7 @@ class EnrollmentController extends Controller
             $query->where('status', $request->query('status'));
         }
 
-        return response()->json($query->get());
+        return response()->json($query->paginate($this->perPage($request)));
     }
 
     public function store(Request $request)
