@@ -121,6 +121,8 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('student-payment-plans', StudentPaymentPlanController::class);
             Route::apiResource('payments', PaymentController::class);
             Route::post('payments/{payment}/mark-as-paid', [PaymentController::class, 'markAsPaid'])->name('payments.markAsPaid');
+            Route::post('payments/{payment}/send-reminder', [PaymentController::class, 'sendReminder'])->name('payments.sendReminder');
+            Route::get('payments/{payment}/reminders', [PaymentController::class, 'reminders'])->name('payments.reminders');
 
             // Financial management routes
             Route::apiResource('products', ProductController::class);

@@ -383,6 +383,43 @@ class-up-api/
 
 ---
 
+## 🔔 Cobranca em atraso automatica
+
+Aviso diario de mensalidade vencida, enviado por WhatsApp (WAHA) para os
+responsaveis do aluno.
+
+```bash
+# agendado automaticamente as 09:00 (BILLING_REMINDER_TIME)
+php artisan schedule:work          # ou o cron do servidor chamando schedule:run
+
+# execucoes manuais
+php artisan payments:remind-overdue --dry-run        # lista sem enviar
+php artisan payments:remind-overdue --sync           # envia na hora
+php artisan payments:remind-overdue --school=1       # uma escola
+php artisan payments:remind-overdue --all-days       # todo atraso, nao so os dias configurados
+```
+
+O comando marca como `late` os pagamentos pendentes vencidos, seleciona os
+que estao nos dias de atraso configurados (`BILLING_REMINDER_DAYS`, por
+padrao 1, 5 e 15 dias) e enfileira um job por pagamento. Cada tentativa fica
+em `payment_reminders` com status `sent`, `failed` ou `skipped` e o motivo,
+o que tambem impede reenvio dentro de `BILLING_REMINDER_RESEND_DAYS`.
+
+Pagamentos quitados nunca sao avisados, e escola sem sessao de WhatsApp
+conectada ou responsavel sem telefone geram registro `skipped` com o motivo.
+
+Envio e consulta manuais:
+
+| Acao | Endpoint |
+|---|---|
+| Enviar o aviso agora | `POST /api/v1/payments/{id}/send-reminder` |
+| Historico de avisos | `GET /api/v1/payments/{id}/reminders` |
+
+A fila precisa de um worker: `php artisan queue:work` (ou `--sync` no comando
+para enviar sem fila).
+
+---
+
 ## 📮 Importar Postman
 
 1. Abra o **Postman**

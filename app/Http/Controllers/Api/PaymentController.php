@@ -7,6 +7,8 @@ use App\Models\Payment;
 use App\Models\Student;
 use App\Models\SchoolPaymentPlan;
 use App\Models\PaymentMethod;
+use App\Models\PaymentReminder;
+use App\Services\PaymentReminderService;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -142,6 +144,48 @@ class PaymentController extends Controller
         $payment->delete();
 
         return response()->json(null, Response::HTTP_NO_CONTENT);
+    }
+
+    /**
+     * Envia o aviso de cobranca deste pagamento agora.
+     *
+     * Mesmo caminho do envio automatico, mas acionado pela escola, e por
+     * isso ignora a janela de reenvio.
+     */
+    public function sendReminder(Payment $payment, PaymentReminderService $reminders)
+    {
+        $this->requireStudentInSchool($payment->student_id);
+
+        if ($payment->status === 'paid') {
+            return response()->json([
+                'message' => 'Pagamento ja quitado.',
+                'code' => 'PAYMENT_ALREADY_PAID',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $results = $reminders->sendFor($payment);
+        $sent = $results->where('status', PaymentReminder::STATUS_SENT)->count();
+
+        return response()->json([
+            'sent' => $sent,
+            'attempts' => $results->count(),
+            'reminders' => $results->values(),
+        ], $sent > 0 ? Response::HTTP_OK : Response::HTTP_CONFLICT);
+    }
+
+    /**
+     * Historico de avisos deste pagamento.
+     */
+    public function reminders(Payment $payment)
+    {
+        $this->requireStudentInSchool($payment->student_id);
+
+        return response()->json(
+            PaymentReminder::where('payment_id', $payment->id)
+                ->with('guardian:id,name,phone')
+                ->orderByDesc('id')
+                ->get()
+        );
     }
 
     public function markAsPaid(Request $request, Payment $payment)
