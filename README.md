@@ -391,7 +391,15 @@ class-up-api/
 
 ## 👥 Cadastro, convites e verificacao de e-mail
 
-Nao existe registro publico com papel de admin. Os caminhos sao:
+Tres caminhos de entrada:
+
+**1. Auto-cadastro (funil de teste gratuito)** - `POST /api/v1/register` com
+`school_name` (e `school_type_id` opcional) cria a escola e seu admin.
+
+**2. Convite** - `POST /api/v1/register` com `invite_code`: convite emitido
+pelo admin (define o papel) ou o codigo da propria escola (responsavel).
+
+**3. Linha de comando** - para a primeira escola de uma instalacao:
 
 ```bash
 # primeira escola da instalacao (cria escola + admin ja verificado)
@@ -412,7 +420,9 @@ papel, pode ter e-mail fixo, validade e numero de usos) ou o codigo da
 propria escola, que continua valendo como convite de responsavel.
 
 Enquanto o e-mail nao for confirmado, os recursos respondem **403** com
-"not verified"; `/me`, `/logout` e o reenvio continuam acessiveis.
+`EMAIL_NOT_VERIFIED`; `/me`, `/logout` e o reenvio continuam acessiveis.
+Em ambiente sem envio de e-mail configurado, desligue a trava com
+`AUTH_REQUIRE_EMAIL_VERIFICATION=false` - caso contrario ninguem entra.
 
 ---
 

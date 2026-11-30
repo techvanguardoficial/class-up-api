@@ -29,24 +29,95 @@ class RegistrationAndInviteTest extends TestCase
         ], $override);
     }
 
-    public function test_registration_requires_an_invite_code(): void
+    public function test_self_signup_creates_the_school_and_its_admin(): void
+    {
+        $type = \App\Models\SchoolType::create([
+            'name' => 'Centro de Treinamento',
+            'description' => 'Centro de treinamento',
+        ]);
+        Notification::fake();
+
+        // Mesmo payload que a tela de cadastro envia.
+        $response = $this->postJson('/api/v1/register', $this->payload([
+            'school_name' => 'Curso de Informatica',
+            'school_type_id' => $type->id,
+        ]))->assertCreated()
+            ->assertJsonPath('email_verified', false)
+            ->assertJsonPath('requires_email_verification', true);
+
+        $user = User::where('email', 'joao@exemplo.com')->firstOrFail();
+        $this->assertSame('admin', $user->role);
+        $this->assertNotEmpty($response->json('token'));
+
+        $school = School::findOrFail($user->school_id);
+        $this->assertSame('Curso de Informatica', $school->name);
+        $this->assertSame('curso-de-informatica', $school->slug);
+        $this->assertSame($user->id, $school->owner_id);
+        $this->assertNotEmpty($school->invite_code);
+        // Admin nao vira responsavel.
+        $this->assertDatabaseCount('guardians', 0);
+
+        Notification::assertSentTo($user, VerifyEmail::class);
+    }
+
+    public function test_self_signup_works_without_school_type(): void
+    {
+        Notification::fake();
+
+        $this->postJson('/api/v1/register', $this->payload([
+            'school_name' => 'Escola Sem Tipo',
+        ]))->assertCreated();
+
+        $this->assertDatabaseHas('schools', ['name' => 'Escola Sem Tipo']);
+    }
+
+    public function test_registration_requires_school_name_or_invite_code(): void
     {
         $this->postJson('/api/v1/register', $this->payload())
             ->assertStatus(422)
-            ->assertJsonValidationErrors('invite_code');
+            ->assertJsonValidationErrors(['school_name', 'invite_code']);
 
         $this->assertDatabaseCount('users', 0);
     }
 
-    public function test_school_name_no_longer_creates_a_school_with_admin_role(): void
+    public function test_unknown_school_type_is_rejected(): void
     {
         $this->postJson('/api/v1/register', $this->payload([
-            'role' => 'admin',
-            'school_name' => 'Escola Invasora',
-            'school_type_id' => 1,
-        ]))->assertStatus(422)->assertJsonValidationErrors('invite_code');
+            'school_name' => 'Escola X',
+            'school_type_id' => 999,
+        ]))->assertStatus(422)->assertJsonValidationErrors('school_type_id');
+    }
 
-        $this->assertDatabaseCount('schools', 0);
+    public function test_newly_registered_admin_must_verify_before_using_the_api(): void
+    {
+        Notification::fake();
+
+        $token = $this->postJson('/api/v1/register', $this->payload([
+            'school_name' => 'Escola Nova Turma',
+        ]))->assertCreated()->json('token');
+
+        $this->withToken($token)->getJson('/api/v1/students')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'EMAIL_NOT_VERIFIED');
+
+        // A liberacao apos confirmar o e-mail esta coberta em
+        // test_unverified_user_cannot_reach_resources_until_verifying: aqui
+        // o guard ja memorizou o usuario resolvido pelo token.
+        $this->assertNull(User::where('email', 'joao@exemplo.com')->firstOrFail()->email_verified_at);
+    }
+
+    public function test_verification_gate_can_be_disabled_for_environments_without_mail(): void
+    {
+        config(['auth.require_email_verification' => false]);
+        Notification::fake();
+
+        $token = $this->postJson('/api/v1/register', $this->payload([
+            'school_name' => 'Escola Sem Email',
+        ]))->assertCreated()
+            ->assertJsonPath('requires_email_verification', false)
+            ->json('token');
+
+        $this->withToken($token)->getJson('/api/v1/students')->assertOk();
     }
 
     public function test_school_invite_code_creates_a_guardian_with_phone(): void

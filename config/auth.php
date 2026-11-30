@@ -4,6 +4,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Verificacao de e-mail
+    |--------------------------------------------------------------------------
+    |
+    | Com true (padrao), os recursos ficam bloqueados ate o usuario confirmar
+    | o e-mail. Desligue apenas se o envio de e-mail ainda nao estiver
+    | configurado no ambiente - caso contrario ninguem consegue entrar.
+    |
+    */
+
+    'require_email_verification' => env('AUTH_REQUIRE_EMAIL_VERIFICATION', true),
+
+
+    /*
+    |--------------------------------------------------------------------------
     | Authentication Defaults
     |--------------------------------------------------------------------------
     |

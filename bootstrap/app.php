@@ -23,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'validate.subscription' => \App\Http\Middleware\ValidateSubscription::class,
+            // Respeita AUTH_REQUIRE_EMAIL_VERIFICATION.
+            'verified' => \App\Http\Middleware\EnsureEmailIsVerified::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

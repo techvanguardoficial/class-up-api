@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,16 @@ class AuthController extends Controller
      * valendo como convite de responsavel. A primeira escola de uma
      * instalacao nasce pelo comando artisan school:create.
      */
+    /**
+     * Cadastro.
+     *
+     * Dois caminhos, ambos exigindo confirmacao de e-mail antes de liberar
+     * os recursos:
+     *   - auto-cadastro da escola (school_name + school_type_id): cria a
+     *     escola e seu admin, que e o funil de teste gratuito do produto;
+     *   - convite (invite_code): entra em escola existente com o papel do
+     *     convite, ou como responsavel pelo codigo da propria escola.
+     */
     public function register(Request $request)
     {
         $validated = $request->validate([
@@ -34,37 +45,76 @@ class AuthController extends Controller
             'email' => 'required|string|email|max:255|unique:users',
             'phone' => 'required|string|max:20',
             'password' => 'required|string|confirmed|min:8',
-            'invite_code' => 'required|string|max:40',
+
+            // Auto-cadastro de escola
+            'school_name' => 'required_without:invite_code|string|max:255',
+            'school_type_id' => 'nullable|exists:school_types,id',
+
+            // Entrada por convite
+            'invite_code' => 'required_without:school_name|string|max:40',
         ]);
 
-        [$school, $role, $invite] = $this->resolveInvite($validated['invite_code'], $validated['email']);
+        $invite = null;
 
-        $user = DB::transaction(function () use ($validated, $school, $role, $invite) {
+        if (! empty($validated['invite_code'])) {
+            [$school, $role, $invite] = $this->resolveInvite($validated['invite_code'], $validated['email']);
+            $createSchool = null;
+        } else {
+            $school = null;
+            $role = 'admin';
+            $createSchool = $validated;
+        }
+
+        $user = DB::transaction(function () use ($validated, $school, $role, $invite, $createSchool) {
             $user = User::create([
                 'name' => $validated['name'],
                 'last_name' => $validated['last_name'],
                 'email' => $validated['email'],
                 'password' => Hash::make($validated['password']),
                 'role' => $role,
-                'school_id' => $school->id,
             ]);
+
+            if ($createSchool) {
+                $school = School::create([
+                    'name' => $createSchool['school_name'],
+                    'phone' => $this->onlyDigits($createSchool['phone']),
+                    'school_type_id' => $createSchool['school_type_id'] ?? null,
+                    'owner_id' => $user->id,
+                    'slug' => School::uniqueSlug($createSchool['school_name']),
+                    'invite_code' => School::uniqueInviteCode(),
+                    'active' => true,
+                ]);
+            }
+
+            $user->update(['school_id' => $school->id]);
 
             if ($role !== 'admin') {
                 Guardian::withoutGlobalScopes()->create([
                     'user_id' => $user->id,
                     'school_id' => $school->id,
                     'name' => trim($validated['name'] . ' ' . $validated['last_name']),
-                    'phone' => preg_replace('/\D+/', '', $validated['phone']),
+                    'phone' => $this->onlyDigits($validated['phone']),
                 ]);
             }
 
             $invite?->markUsed();
 
-            return $user;
+            return $user->fresh();
         });
 
-        // O acesso aos recursos fica bloqueado (409) ate confirmar o e-mail.
-        $user->sendEmailVerificationNotification();
+        // O acesso aos recursos fica bloqueado ate confirmar o e-mail.
+        // Falha no envio (SMTP fora, log sem permissao) nao pode derrubar um
+        // cadastro que ja foi gravado: o usuario reenvia depois.
+        if (config('auth.require_email_verification')) {
+            try {
+                $user->sendEmailVerificationNotification();
+            } catch (\Throwable $e) {
+                Log::error('Falha ao enviar e-mail de verificacao', [
+                    'user_id' => $user->id,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+        }
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
@@ -72,8 +122,18 @@ class AuthController extends Controller
             'token' => $token,
             'user' => $user->load('school'),
             'email_verified' => false,
+            'requires_email_verification' => (bool) config('auth.require_email_verification'),
             'message' => 'Cadastro criado. Confirme o e-mail para liberar o acesso.',
         ], 201);
+    }
+
+    private function onlyDigits(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        return preg_replace('/\D+/', '', $value);
     }
 
     /**
