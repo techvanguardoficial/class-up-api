@@ -102,11 +102,19 @@ Route::prefix('v1')->group(function () {
         // Guardian subscriptions endpoint (no subscription required - users need to see their payment plans)
         Route::get('guardians/subscriptions', [GuardianController::class, 'subscriptions'])->name('guardians.subscriptions');
 
+        // O responsavel completa o proprio telefone sem depender da
+        // assinatura da escola: a assinatura e do usuario admin, e um
+        // responsavel nunca tem a sua.
+        Route::put('guardians/me/phone', [GuardianController::class, 'updateMyPhone'])->name('guardians.updateMyPhone');
+
         // All protected routes that require active subscription
         Route::middleware('validate.subscription')->group(function () {
             Route::apiResource('certificate-templates', CertificateTemplateController::class);
             Route::apiResource('certificates', CertificateController::class);
 
+            // Antes do apiResource, senao {guardian} captura estes caminhos.
+            Route::get('guardians/missing-phone', [GuardianController::class, 'missingPhone'])->name('guardians.missingPhone');
+            Route::put('guardians/{guardian}/phone', [GuardianController::class, 'updatePhone'])->name('guardians.updatePhone');
             Route::apiResource('guardians', GuardianController::class);
             Route::apiResource('instructors', InstructorController::class);
             Route::apiResource('classrooms', ClassroomController::class);

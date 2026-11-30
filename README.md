@@ -422,6 +422,18 @@ Envio e consulta manuais:
 | Enviar o aviso agora | `POST /api/v1/payments/{id}/send-reminder` |
 | Historico de avisos | `GET /api/v1/payments/{id}/reminders` |
 
+Telefone do responsavel (origem do envio):
+
+| Acao | Endpoint |
+|---|---|
+| Responsaveis sem telefone (admin) | `GET /api/v1/guardians/missing-phone` |
+| Cadastrar telefone de um responsavel (admin) | `PUT /api/v1/guardians/{id}/phone` |
+| Responsavel cadastra o proprio telefone | `PUT /api/v1/guardians/me/phone` |
+
+O telefone e salvo apenas com digitos e, se a escola tiver sessao de WhatsApp
+conectada, a resposta informa em `whatsapp.exists` se o numero tem WhatsApp -
+sem nunca bloquear o cadastro.
+
 A fila precisa de um worker: `php artisan queue:work` (ou `--sync` no comando
 para enviar sem fila).
 
