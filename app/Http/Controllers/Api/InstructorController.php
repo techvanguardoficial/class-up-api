@@ -4,11 +4,35 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Instructor;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
 class InstructorController extends Controller
 {
+    use EnforcesSchoolAccess;
+
+    /**
+     * E-mail unico dentro da escola, como manda o indice da tabela.
+     *
+     * A regra antiga era montada a mao com o school_id no lugar do id a
+     * ignorar (`unique:instructors,email,{school_id},school_id`): ela
+     * mandava ignorar todas as linhas da propria escola, nunca acusava
+     * duplicado e deixava o indice unique(school_id,email) estourar como
+     * 500. No update virava uma regra global, que colidia com instrutor
+     * de outra escola -- vazando a existencia dele e barrando um
+     * cadastro legitimo.
+     */
+    private function uniqueEmailRule(?Instructor $instructor = null): Unique
+    {
+        $rule = Rule::unique('instructors', 'email')
+            ->where(fn ($query) => $query->where('school_id', $this->currentSchoolId()));
+
+        return $instructor ? $rule->ignore($instructor->id) : $rule;
+    }
+
     /**
      * List all instructors for the authenticated user's school.
      */
@@ -30,7 +54,7 @@ class InstructorController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:instructors,email,' . $request->user()->school_id . ',school_id',
+            'email' => ['required', 'email', 'max:255', $this->uniqueEmailRule()],
             'phone' => 'nullable|string|max:20',
             'qualification' => 'nullable|string|max:255',
             'active' => 'boolean',
@@ -59,7 +83,7 @@ class InstructorController extends Controller
     {
         $validated = $request->validate([
             'name' => 'string|max:255',
-            'email' => 'email|unique:instructors,email,' . $instructor->id,
+            'email' => ['sometimes', 'email', 'max:255', $this->uniqueEmailRule($instructor)],
             'phone' => 'nullable|string|max:20',
             'qualification' => 'nullable|string|max:255',
             'active' => 'boolean',

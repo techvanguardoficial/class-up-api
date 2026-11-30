@@ -16,17 +16,26 @@ class Enrollment extends Model
     {
         parent::boot();
 
-        static::created(function ($enrollment) {
-            $enrollment->classroom?->increment('enrolled');
-        });
+        // A ocupacao da turma e recalculada a partir da contagem real, em
+        // vez de somada e subtraida: a troca de turma e a mudanca de
+        // status tambem mexem na ocupacao, e increment/decrement nao
+        // davam conta disso.
+        $sync = function (Enrollment $enrollment) {
+            // Busca a turma pelo id atual em vez de usar a relacao: numa
+            // troca de turma a relacao ainda esta carregada com a antiga.
+            $ids = array_unique(array_filter([
+                $enrollment->classroom_id,
+                $enrollment->getOriginal('classroom_id'),
+            ]));
 
-        static::deleted(function ($enrollment) {
-            $enrollment->classroom?->decrement('enrolled');
-        });
+            foreach ($ids as $id) {
+                Classroom::withoutGlobalScopes()->find($id)?->syncEnrolledCount();
+            }
+        };
 
-        static::restored(function ($enrollment) {
-            $enrollment->classroom?->increment('enrolled');
-        });
+        static::saved($sync);
+        static::deleted($sync);
+        static::restored($sync);
     }
 
     public function student()

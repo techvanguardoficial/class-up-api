@@ -7,6 +7,7 @@ use App\Models\Grade;
 use App\Traits\PaginatesRequests;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class GradeController extends Controller
 {
@@ -34,10 +35,23 @@ class GradeController extends Controller
         $validated = $request->validate([
             'enrollment_id' => ['required', $this->existsInSchool('enrollments')],
             'subject_id' => ['required', $this->existsInSchool('subjects')],
-            'period' => 'required|string',
-            'value' => 'required|numeric',
-            'weight' => 'numeric',
+            'period' => 'required|string|max:100',
+            'value' => 'required|numeric|min:0',
+            'weight' => 'nullable|numeric|min:0',
         ]);
+
+        // A mesma nota, no mesmo periodo e disciplina, era lancada quantas
+        // vezes se clicasse, e cada duplicata entrava na media.
+        $duplicate = Grade::where('enrollment_id', $validated['enrollment_id'])
+            ->where('subject_id', $validated['subject_id'])
+            ->where('period', $validated['period'])
+            ->exists();
+
+        if ($duplicate) {
+            throw ValidationException::withMessages([
+                'period' => ['Ja existe nota desta disciplina neste periodo para esta matricula. Edite a nota existente.'],
+            ]);
+        }
 
         $grade = Grade::create($validated);
         return response()->json($grade, 201);
@@ -53,10 +67,22 @@ class GradeController extends Controller
         $validated = $request->validate([
             'enrollment_id' => ['sometimes', $this->existsInSchool('enrollments')],
             'subject_id' => ['sometimes', $this->existsInSchool('subjects')],
-            'period' => 'string',
-            'value' => 'numeric',
-            'weight' => 'numeric',
+            'period' => 'sometimes|string|max:100',
+            'value' => 'sometimes|numeric|min:0',
+            'weight' => 'nullable|numeric|min:0',
         ]);
+
+        $clash = Grade::where('enrollment_id', $validated['enrollment_id'] ?? $grade->enrollment_id)
+            ->where('subject_id', $validated['subject_id'] ?? $grade->subject_id)
+            ->where('period', $validated['period'] ?? $grade->period)
+            ->whereKeyNot($grade->id)
+            ->exists();
+
+        if ($clash) {
+            throw ValidationException::withMessages([
+                'period' => ['Ja existe nota desta disciplina neste periodo para esta matricula.'],
+            ]);
+        }
 
         $grade->update($validated);
         return response()->json($grade);

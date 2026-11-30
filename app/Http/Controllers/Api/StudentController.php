@@ -57,12 +57,14 @@ class StudentController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'modality' => 'required|string|max:255',
             'outside_school_name' => 'nullable|string|max:255',
             'level' => 'required|string|max:255',
             'birth_date' => 'nullable|date',
+            'photo_url' => 'nullable|url|max:2048',
+            'next_class' => 'nullable|string|max:255',
             'guardian_relationship' => 'nullable|string|max:255',
         ]);
 
@@ -73,14 +75,18 @@ class StudentController extends Controller
             return response()->json(['message' => 'Usuário não está vinculado a nenhuma escola.'], 403);
         }
 
-        return DB::transaction(function () use ($request, $user) {
+        return DB::transaction(function () use ($request, $user, $validated) {
             // 1. Create Student
+            // photo_url e next_class vinham do formulario e eram
+            // descartados aqui: o campo era preenchido e nao salvava.
             $student = Student::create([
-                'name' => $request->name,
-                'modality' => $request->modality,
-                'outside_school_name' => $request->outside_school_name,
-                'level' => $request->level,
-                'birth_date' => $request->birth_date,
+                'name' => $validated['name'],
+                'modality' => $validated['modality'],
+                'outside_school_name' => $validated['outside_school_name'] ?? null,
+                'level' => $validated['level'],
+                'birth_date' => $validated['birth_date'] ?? null,
+                'photo_url' => $validated['photo_url'] ?? null,
+                'next_class' => $validated['next_class'] ?? null,
                 'user_id' => $user->id,
                 'school_id' => $user->school_id,
                 'status' => 'active',
@@ -206,18 +212,32 @@ class StudentController extends Controller
             return response()->json(['message' => 'Acesso negado.'], 403);
         }
 
+        // Fora daqui: 'email', que validava unicidade numa coluna que
+        // students nao tem (erro de SQL assim que o front mandasse o
+        // campo), e guardian_name/guardian_email/guardian_phone, que
+        // passavam pela validacao e eram descartados em silencio porque
+        // nao sao colunas do aluno. Dados do responsavel se alteram em
+        // PUT guardians/{guardian}/phone e no cadastro do responsavel.
         $validated = $request->validate([
-            'name' => 'string|max:255',
-            'email' => 'email|unique:students,email,' . $student->id,
-            'modality' => 'string',
+            'name' => 'sometimes|string|max:255',
+            'modality' => 'sometimes|string|max:255',
             'outside_school_name' => 'nullable|string|max:255',
-            'level' => 'string',
-            'status' => 'in:active,inactive,suspended',
+            'level' => 'sometimes|string|max:255',
+            'status' => 'sometimes|in:active,inactive,suspended',
             'birth_date' => 'nullable|date',
-            'guardian_name' => 'nullable|string',
-            'guardian_email' => 'nullable|email',
-            'guardian_phone' => 'nullable|string',
+            'photo_url' => 'nullable|url|max:2048',
+            'next_class' => 'nullable|string|max:255',
             'health_info' => 'nullable|array',
+
+            // Recusados em vez de descartados: a tela que mandava estes
+            // campos prometia salvar o responsavel e nao salvava nada.
+            'guardian_name' => 'prohibited',
+            'guardian_email' => 'prohibited',
+            'guardian_phone' => 'prohibited',
+        ], [
+            'guardian_name.prohibited' => 'Os dados do responsavel sao alterados no cadastro do responsavel.',
+            'guardian_email.prohibited' => 'Os dados do responsavel sao alterados no cadastro do responsavel.',
+            'guardian_phone.prohibited' => 'Os dados do responsavel sao alterados no cadastro do responsavel.',
         ]);
 
         $student->update($validated);

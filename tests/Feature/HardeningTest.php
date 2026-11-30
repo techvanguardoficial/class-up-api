@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Broadcasting\SchoolChannel;
 use App\Events\AttendanceRecorded;
 use App\Models\Attendance;
+use App\Models\Enrollment;
 use App\Models\Feature;
 use App\Models\FeatureUsage;
 use App\Models\Plan;
@@ -216,6 +217,16 @@ class HardeningTest extends TestCase
         ['school' => $school, 'admin' => $admin] = $this->createSchool();
         $session = $this->createClassSession($school);
         $student = $this->createStudent($school);
+
+        // Lancar frequencia passou a exigir matricula ativa na turma da
+        // aula; este teste cuida do broadcast, nao daquela regra.
+        Enrollment::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'student_id' => $student->id,
+            'classroom_id' => $session->classroom_id,
+            'status' => 'active',
+            'year' => (int) now()->format('Y'),
+        ]);
 
         Event::fake([AttendanceRecorded::class]);
 
