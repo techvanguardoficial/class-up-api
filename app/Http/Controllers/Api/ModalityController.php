@@ -4,11 +4,28 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Modality;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Response;
 
 class ModalityController extends Controller
 {
+    use EnforcesSchoolAccess;
+
+    /**
+     * Modalidades de sistema (school_id nulo) sao compartilhadas entre as
+     * escolas: ficam visiveis para todas, mas nenhuma pode alterar ou
+     * apagar - o global scope do model as inclui na leitura.
+     */
+    private function denyOnSystemRecord(Modality $modality): void
+    {
+        if ($modality->school_id === null) {
+            $this->denyAccess('Modalidade de sistema nao pode ser alterada.');
+        }
+
+        $this->requireSameSchool($modality->school_id);
+    }
+
     /**
      * Display a listing of the resource.
      */
@@ -25,8 +42,11 @@ class ModalityController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'school_id' => 'nullable|exists:schools,id',
         ]);
+
+        // school_id vem do usuario autenticado (BelongsToSchool), nunca do
+        // payload: antes era possivel criar modalidade para outra escola.
+        $validated['school_id'] = $this->currentSchoolId();
 
         $modality = Modality::create($validated);
 
@@ -46,10 +66,11 @@ class ModalityController extends Controller
      */
     public function update(Request $request, Modality $modality)
     {
+        $this->denyOnSystemRecord($modality);
+
         $validated = $request->validate([
             'name' => 'string|max:255',
             'description' => 'nullable|string',
-            'school_id' => 'nullable|exists:schools,id',
         ]);
 
         $modality->update($validated);
@@ -62,6 +83,8 @@ class ModalityController extends Controller
      */
     public function destroy(Modality $modality)
     {
+        $this->denyOnSystemRecord($modality);
+
         $modality->delete();
 
         return response()->json(null, 204);

@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 
 class AttendanceController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index()
     {
         return response()->json(Attendance::with(['classSession', 'student'])->get());
@@ -16,8 +19,8 @@ class AttendanceController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'class_session_id' => 'required|exists:class_sessions,id',
-            'student_id' => 'required|exists:students,id',
+            'class_session_id' => ['required', $this->existsInSchool('class_sessions')],
+            'student_id' => ['required', $this->existsInSchool('students')],
             'date' => 'required|date',
             'status' => 'required|string',
         ]);
@@ -34,8 +37,8 @@ class AttendanceController extends Controller
     public function update(Request $request, Attendance $attendance)
     {
         $validated = $request->validate([
-            'class_session_id' => 'exists:class_sessions,id',
-            'student_id' => 'exists:students,id',
+            'class_session_id' => ['sometimes', $this->existsInSchool('class_sessions')],
+            'student_id' => ['sometimes', $this->existsInSchool('students')],
             'date' => 'date',
             'status' => 'string',
         ]);

@@ -5,6 +5,8 @@ namespace App\Traits;
 use App\Models\Student;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 /**
  * Helpers de autorização para recursos pertencentes a uma escola (tenant).
@@ -63,6 +65,22 @@ trait EnforcesSchoolAccess
         if ($schoolId === null || $schoolId !== $this->currentSchoolId()) {
             $this->denyAccess();
         }
+    }
+
+    /**
+     * Regra "exists" restrita à escola do usuário autenticado.
+     *
+     * Um `exists:students,id` simples aceita o ID de qualquer escola, o que
+     * permitia criar matrícula, presença ou nota apontando para registros de
+     * outro tenant.
+     */
+    protected function existsInSchool(string $table, string $column = 'id'): Exists
+    {
+        $schoolId = $this->currentSchoolId();
+
+        return Rule::exists($table, $column)->where(
+            fn ($query) => $query->where('school_id', $schoolId)
+        );
     }
 
     /**

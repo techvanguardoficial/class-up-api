@@ -79,7 +79,8 @@ Route::prefix('v1')->group(function () {
         Route::post('subscription/resume', [SubscriptionController::class, 'resume']);
 
         // School configuration (not subscription dependent)
-        Route::apiResource('school-types', SchoolTypeController::class)->except('index');
+        // Catalogo global: somente leitura (ver SchoolTypeController)
+        Route::get('school-types/{school_type}', [SchoolTypeController::class, 'show']);
         Route::apiResource('modalities', ModalityController::class)->except('index');
 
         // Dashboard & Finance (require subscription)

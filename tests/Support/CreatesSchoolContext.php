@@ -2,12 +2,18 @@
 
 namespace Tests\Support;
 
+use App\Models\CertificateTemplate;
+use App\Models\ClassSession;
+use App\Models\Classroom;
+use App\Models\Enrollment;
 use App\Models\Guardian;
+use App\Models\Instructor;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\SchoolPaymentPlan;
 use App\Models\Student;
+use App\Models\Subject;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Support\Str;
@@ -120,5 +126,67 @@ trait CreatesSchoolContext
             'due_date' => now()->addDays(5),
             'status' => 'pending',
         ], $attributes));
+    }
+
+    protected function createClassroom(School $school): Classroom
+    {
+        return Classroom::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'name' => 'Turma ' . Str::random(4),
+            'capacity' => 30,
+            'year' => (int) now()->format('Y'),
+        ]);
+    }
+
+    protected function createInstructor(School $school): Instructor
+    {
+        return Instructor::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'name' => 'Professor ' . Str::random(4),
+            'email' => Str::lower(Str::random(8)) . '@exemplo.com',
+            'active' => true,
+        ]);
+    }
+
+    protected function createSubject(School $school): Subject
+    {
+        return Subject::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'name' => 'Disciplina ' . Str::random(4),
+        ]);
+    }
+
+    protected function createClassSession(School $school): ClassSession
+    {
+        return ClassSession::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'classroom_id' => $this->createClassroom($school)->id,
+            'instructor_id' => $this->createInstructor($school)->id,
+            'name' => 'Aula ' . Str::random(4),
+            'start_time' => '08:00',
+            'end_time' => '09:00',
+            'days' => ['Monday'],
+            'modality' => 'presencial',
+        ]);
+    }
+
+    protected function createEnrollment(School $school): Enrollment
+    {
+        return Enrollment::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'student_id' => $this->createStudent($school)->id,
+            'classroom_id' => $this->createClassroom($school)->id,
+            'status' => 'active',
+            'year' => (int) now()->format('Y'),
+        ]);
+    }
+
+    protected function createCertificateTemplate(School $school): CertificateTemplate
+    {
+        return CertificateTemplate::withoutGlobalScopes()->create([
+            'school_id' => $school->id,
+            'name' => 'Modelo ' . Str::random(4),
+            'content_json' => '{}',
+        ]);
     }
 }

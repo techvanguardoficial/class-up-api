@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Grade;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 
 class GradeController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index()
     {
         return response()->json(Grade::with(['enrollment', 'subject'])->get());
@@ -16,8 +19,8 @@ class GradeController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'enrollment_id' => 'required|exists:enrollments,id',
-            'subject_id' => 'required|exists:subjects,id',
+            'enrollment_id' => ['required', $this->existsInSchool('enrollments')],
+            'subject_id' => ['required', $this->existsInSchool('subjects')],
             'period' => 'required|string',
             'value' => 'required|numeric',
             'weight' => 'numeric',
@@ -35,8 +38,8 @@ class GradeController extends Controller
     public function update(Request $request, Grade $grade)
     {
         $validated = $request->validate([
-            'enrollment_id' => 'exists:enrollments,id',
-            'subject_id' => 'exists:subjects,id',
+            'enrollment_id' => ['sometimes', $this->existsInSchool('enrollments')],
+            'subject_id' => ['sometimes', $this->existsInSchool('subjects')],
             'period' => 'string',
             'value' => 'numeric',
             'weight' => 'numeric',

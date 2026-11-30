@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 
 class CertificateController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index()
     {
         return response()->json(Certificate::with(['student', 'template'])->get());
@@ -18,8 +21,8 @@ class CertificateController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'student_id' => 'required|exists:students,id',
-            'template_id' => 'required|exists:certificate_templates,id',
+            'student_id' => ['required', $this->existsInSchool('students')],
+            'template_id' => ['required', $this->existsInSchool('certificate_templates')],
             'course_name' => 'required|string',
             'instructor_name' => 'required|string',
             'issue_date' => 'required|date',

@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Enrollment;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 
 class EnrollmentController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index(Request $request)
     {
         $query = Enrollment::with(['student', 'classroom']);
@@ -30,8 +33,8 @@ class EnrollmentController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'student_id' => 'required|exists:students,id',
-            'classroom_id' => 'required|exists:classrooms,id',
+            'student_id' => ['required', $this->existsInSchool('students')],
+            'classroom_id' => ['required', $this->existsInSchool('classrooms')],
             'status' => 'string',
             'year' => 'required|integer',
         ]);
@@ -48,8 +51,8 @@ class EnrollmentController extends Controller
     public function update(Request $request, Enrollment $enrollment)
     {
         $validated = $request->validate([
-            'student_id' => 'exists:students,id',
-            'classroom_id' => 'exists:classrooms,id',
+            'student_id' => ['sometimes', $this->existsInSchool('students')],
+            'classroom_id' => ['sometimes', $this->existsInSchool('classrooms')],
             'status' => 'string',
             'year' => 'integer',
         ]);

@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ClassSession;
+use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class ClassSessionController extends Controller
 {
+    use EnforcesSchoolAccess;
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -47,8 +50,8 @@ class ClassSessionController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'classroom_id' => 'required|exists:classrooms,id',
-            'instructor_id' => 'required|exists:instructors,id',
+            'classroom_id' => ['required', $this->existsInSchool('classrooms')],
+            'instructor_id' => ['required', $this->existsInSchool('instructors')],
             'start_time' => 'required|date_format:H:i',
             'end_time' => 'required|date_format:H:i|after:start_time',
             'days' => 'required|array',
@@ -69,7 +72,8 @@ class ClassSessionController extends Controller
     {
         $validated = $request->validate([
             'name' => 'string|max:255',
-            'instructor_id' => 'required|exists:instructors,id',
+            'instructor_id' => ['sometimes', $this->existsInSchool('instructors')],
+            'classroom_id' => ['sometimes', $this->existsInSchool('classrooms')],
             'start_time' => 'date_format:H:i',
             'end_time' => 'date_format:H:i|after:start_time',
             'days' => 'array',
