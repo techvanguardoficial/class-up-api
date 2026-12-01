@@ -7,6 +7,7 @@ use App\Models\ClassSession;
 use App\Traits\EnforcesSchoolAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 
 class ClassSessionController extends Controller
 {
@@ -46,15 +47,29 @@ class ClassSessionController extends Controller
         return response()->json($query->paginate($perPage));
     }
 
+    /**
+     * Normaliza os dias antes de validar: quem ja manda "Monday" continua
+     * sendo aceito, em vez de receber um 422 por causa da caixa.
+     */
+    private function normalizeDaysInput(Request $request): void
+    {
+        if ($request->has('days')) {
+            $request->merge(['days' => ClassSession::normalizeDays($request->input('days'))]);
+        }
+    }
+
     public function store(Request $request)
     {
+        $this->normalizeDaysInput($request);
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'classroom_id' => ['required', $this->existsInSchool('classrooms')],
             'instructor_id' => ['required', $this->existsInSchool('instructors')],
             'start_time' => 'required|date_format:H:i',
             'end_time' => 'required|date_format:H:i|after:start_time',
-            'days' => 'required|array',
+            'days' => 'required|array|min:1',
+            'days.*' => ['string', Rule::in(ClassSession::DAYS)],
             'modality' => 'required|string',
             'color' => 'nullable|string',
         ]);
@@ -70,13 +85,16 @@ class ClassSessionController extends Controller
 
     public function update(Request $request, ClassSession $classSession)
     {
+        $this->normalizeDaysInput($request);
+
         $validated = $request->validate([
             'name' => 'string|max:255',
             'instructor_id' => ['sometimes', $this->existsInSchool('instructors')],
             'classroom_id' => ['sometimes', $this->existsInSchool('classrooms')],
             'start_time' => 'date_format:H:i',
             'end_time' => 'date_format:H:i|after:start_time',
-            'days' => 'array',
+            'days' => 'array|min:1',
+            'days.*' => ['string', Rule::in(ClassSession::DAYS)],
             'modality' => 'string',
             'color' => 'nullable|string',
         ]);

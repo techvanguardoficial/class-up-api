@@ -221,4 +221,80 @@ class ClassroomInstructorStudentFixesTest extends TestCase
             ])
             ->assertStatus(422);
     }
+    // Materia: mesmo caso da turma, school_id nunca vem do cliente
+
+    public function test_materia_e_criada_na_escola_do_usuario_sem_school_id(): void
+    {
+        ['school' => $school, 'admin' => $admin] = $this->createSchool();
+        ['school' => $other] = $this->createSchool();
+
+        $response = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/subjects', [
+            'name' => 'Matematica',
+            'school_id' => $other->id,
+        ]);
+
+        $response->assertCreated();
+
+        $subject = \App\Models\Subject::withoutGlobalScopes()->find($response->json('id'));
+        $this->assertSame($school->id, $subject->school_id);
+    }
+
+    public function test_materia_nao_pode_ser_movida_para_outra_escola(): void
+    {
+        ['school' => $school, 'admin' => $admin] = $this->createSchool();
+        ['school' => $other] = $this->createSchool();
+        $subject = $this->createSubject($school);
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/subjects/{$subject->id}", [
+                'name' => 'Matematica II',
+                'school_id' => $other->id,
+            ])
+            ->assertOk();
+
+        $this->assertSame(
+            $school->id,
+            \App\Models\Subject::withoutGlobalScopes()->find($subject->id)->school_id
+        );
+    }
+
+    // Dias da semana: um unico formato, minusculas e em ingles
+
+    public function test_dias_da_semana_sao_gravados_em_minusculas(): void
+    {
+        ['school' => $school, 'admin' => $admin] = $this->createSchool();
+
+        $response = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/classes', [
+            'name' => 'Matematica 9A',
+            'classroom_id' => $this->createClassroom($school)->id,
+            'instructor_id' => $this->createInstructor($school)->id,
+            'start_time' => '08:00',
+            'end_time' => '09:00',
+            'days' => ['Monday', 'WEDNESDAY', ' friday '],
+            'modality' => 'Presencial',
+        ]);
+
+        $response->assertCreated();
+
+        $session = \App\Models\ClassSession::withoutGlobalScopes()->find($response->json('id'));
+        $this->assertSame(['monday', 'wednesday', 'friday'], $session->days);
+    }
+
+    public function test_dia_da_semana_invalido_e_recusado(): void
+    {
+        ['school' => $school, 'admin' => $admin] = $this->createSchool();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/classes', [
+                'name' => 'Matematica 9A',
+                'classroom_id' => $this->createClassroom($school)->id,
+                'instructor_id' => $this->createInstructor($school)->id,
+                'start_time' => '08:00',
+                'end_time' => '09:00',
+                'days' => ['segunda'],
+                'modality' => 'Presencial',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('days.0');
+    }
 }

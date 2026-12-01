@@ -13,18 +13,25 @@ class SubjectController extends Controller
 
     public function index(Request $request)
     {
-        return response()->json(Subject::paginate($this->perPage($request)));
+        return response()->json(Subject::orderBy('name')->paginate($this->perPage($request)));
     }
 
+    /**
+     * school_id nao vem do cliente, pelo mesmo motivo das turmas: era
+     * exigido no corpo e apenas conferido contra a tabela schools, o que
+     * permitia criar materia na escola de outro -- e obrigava a tela a
+     * mandar um campo que ela nao tem por que conhecer. Quem preenche e
+     * o trait BelongsToSchool.
+     */
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'school_id' => 'required|exists:schools,id',
-            'name' => 'required|string',
-            'description' => 'nullable|string',
+            'name' => 'required|string|max:255',
+            'description' => 'nullable|string|max:1000',
         ]);
 
         $subject = Subject::create($validated);
+
         return response()->json($subject, 201);
     }
 
@@ -36,18 +43,19 @@ class SubjectController extends Controller
     public function update(Request $request, Subject $subject)
     {
         $validated = $request->validate([
-            'school_id' => 'exists:schools,id',
-            'name' => 'string',
-            'description' => 'nullable|string',
+            'name' => 'sometimes|string|max:255',
+            'description' => 'nullable|string|max:1000',
         ]);
 
         $subject->update($validated);
+
         return response()->json($subject);
     }
 
     public function destroy(Subject $subject)
     {
         $subject->delete();
+
         return response()->json(null, 204);
     }
 }

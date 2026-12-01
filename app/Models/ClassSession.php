@@ -30,6 +30,44 @@ class ClassSession extends Model
         'days' => 'array',
     ];
 
+    /**
+     * Dias da semana, em minusculas e em ingles.
+     *
+     * Esse e o formato canonico porque e o que a tela de aulas usa nos
+     * botoes e o que o calendario compara. A tela gravava capitalizado
+     * ("Tuesday") e o que foi semeado direto no banco ficou minusculo,
+     * entao a mesma semana podia aparecer de dois jeitos. A normalizacao
+     * fica aqui, e nao no controller, para valer para qualquer coisa que
+     * grave uma aula.
+     */
+    public const DAYS = [
+        'monday',
+        'tuesday',
+        'wednesday',
+        'thursday',
+        'friday',
+        'saturday',
+        'sunday',
+    ];
+
+    /** @param  mixed  $days */
+    public static function normalizeDays($days): array
+    {
+        if (! is_array($days)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map(
+            fn ($day) => is_string($day) ? strtolower(trim($day)) : $day,
+            $days
+        )));
+    }
+
+    protected function setDaysAttribute($days): void
+    {
+        $this->attributes['days'] = json_encode(static::normalizeDays($days));
+    }
+
     public function instructor()
     {
         return $this->belongsTo(Instructor::class);
